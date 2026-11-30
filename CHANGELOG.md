@@ -5,6 +5,7 @@ All notable changes to win11-nvme-driver-patcher will be documented in this file
 ## [Unreleased]
 
 ### Fixed
+- Drive health showed "Code 53264" where it should say Online. The status names came from the storage pool's value list instead of the disk's, so Online, Not Ready, No Media, Offline and Failed all came out as bare numbers.
 - Temperature, wear, power-on hours and the uncorrected error counts were blank in `physical-disks`, the drive health panel and the diagnostics report. Windows won't return the reliability counter from a query by device ID, so it's now read through the disk it belongs to.
 - The sample telemetry receiver's summary counted only the first 998 records once a deployment held more than about a thousand, and still said it wasn't truncated. Cloudflare allows 1,000 KV operations per request and the summary read records one at a time, so every read past the limit failed and was skipped as if the record were corrupt. It now reads 100 records per bulk get (102 operations at most for the full 5,000), and a new `unreadableRecords` count shows anything it couldn't read. A submission that hits KV's one-write-per-second limit gets a plain 503 asking to retry instead of a bare 500, and a failed summary cache write no longer throws away the summary. The deploy comment says `wrangler deploy`, since wrangler 4 has no `publish`.
 - The window no longer scans folders and reads the history database on the UI thread during refresh. The benchmark history is read once per refresh instead of three times.

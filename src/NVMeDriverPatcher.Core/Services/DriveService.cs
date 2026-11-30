@@ -534,8 +534,12 @@ public static class DriveService
                 17 => "Completed",
                 18 => "Power Mode",
                 19 => "Relocating",
-                0xD000 => "Read-only",
-                0xD001 => "Incomplete",
+                // MSFT_Disk's own codes, worded as Get-Disk shows them.
+                0xD010 => "Online",
+                0xD011 => "Not Ready",
+                0xD012 => "No Media",
+                0xD013 => "Offline",
+                0xD014 => "Failed",
                 _ => $"Code {code}"
             })
             .Distinct(StringComparer.Ordinal)

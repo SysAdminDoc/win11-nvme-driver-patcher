@@ -48,11 +48,26 @@ public sealed class DriveServiceTests
     [Fact]
     public void DescribeOperationalStatus_FormatsStatusArrays()
     {
-        ushort[] raw = [2, 3, 0xD001];
+        ushort[] raw = [2, 3, 0xD010];
 
         var text = DriveService.DescribeOperationalStatus(raw);
 
-        Assert.Equal("OK, Degraded, Incomplete", text);
+        Assert.Equal("OK, Degraded, Online", text);
+    }
+
+    // Issue #20's support bundle and a 26300.9974 desktop both printed "Status: Code 53264".
+    // The query reads MSFT_Disk, whose 0xD010-0xD014 codes Get-Disk shows as these words; the
+    // old map came from MSFT_StoragePool (0xD000 Read-only, 0xD001 Incomplete).
+    [Theory]
+    [InlineData(53264, "Online")]
+    [InlineData(53265, "Not Ready")]
+    [InlineData(53266, "No Media")]
+    [InlineData(53267, "Offline")]
+    [InlineData(53268, "Failed")]
+    [InlineData(53249, "Code 53249")]
+    public void DescribeOperationalStatus_UsesTheMsftDiskValueMap(int code, string expected)
+    {
+        Assert.Equal(expected, DriveService.DescribeOperationalStatus(new[] { (ushort)code }));
     }
 
     [Fact]
