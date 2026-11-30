@@ -779,7 +779,9 @@ public static class DiagnosticsService
             {
                 foreach (var c in controllerAudit.Controllers)
                 {
-                    sb.AppendLine($"  {(c.IsNative ? "[NATIVE]" : "[LEGACY]")} {c.FriendlyName} (id={c.InstanceId})");
+                    sb.AppendLine($"  [{c.StackLabel}] {c.FriendlyName} (id={c.InstanceId})");
+                    if (!string.IsNullOrEmpty(c.StackDetail))
+                        sb.AppendLine($"    {c.StackDetail}");
                     sb.AppendLine($"    driver={c.BoundDriver}  inf={c.InfName}  provider={c.DriverProvider}  version={c.BoundDriverVersion}  class={c.DeviceClass}");
                 }
             }

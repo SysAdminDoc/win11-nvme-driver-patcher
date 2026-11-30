@@ -355,6 +355,34 @@ public sealed class CliJsonTests
     }
 
     [Fact]
+    public void Controllers_SeparatesControllerRowsFromNativeDriveRows()
+    {
+        var report = new PerControllerAuditReport();
+        report.Controllers.Add(new ControllerAudit
+        {
+            IsController = true, IsNative = true, FriendlyName = "Standard NVM Express Controller (Samsung SSD)",
+            BoundDriver = "stornvme", DiskDriver = "nvmedisk", InstanceId = @"PCI\VEN_144D&DEV_A80D\1",
+            DriverCandidateProbeSucceeded = true,
+        });
+        report.Controllers.Add(new ControllerAudit
+        {
+            IsNative = true, FriendlyName = "Samsung SSD", BoundDriver = "nvmedisk",
+            InstanceId = @"SCSI\DISK&VEN_NVME\1", ParentInstanceId = @"PCI\VEN_144D&DEV_A80D\1",
+            DriverCandidateProbeSucceeded = true,
+        });
+        var data = Parse("controllers", CliJson.BuildControllers(report)).GetProperty("data");
+
+        Assert.Equal(1, data.GetProperty("nativeCount").GetInt32());
+        Assert.Equal(0, data.GetProperty("legacyCount").GetInt32());
+        var controller = data.GetProperty("controllers")[0];
+        Assert.True(controller.GetProperty("isController").GetBoolean());
+        Assert.Equal("nvmedisk", controller.GetProperty("diskDriver").GetString());
+        var drive = data.GetProperty("controllers")[1];
+        Assert.False(drive.GetProperty("isController").GetBoolean());
+        Assert.Equal(@"PCI\VEN_144D&DEV_A80D\1", drive.GetProperty("parentInstanceId").GetString());
+    }
+
+    [Fact]
     public void Reliability_FieldNamesAreStable()
     {
         var report = new ReliabilityCorrelationReport

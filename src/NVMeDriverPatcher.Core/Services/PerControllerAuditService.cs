@@ -16,6 +16,23 @@ public class ControllerAudit
     public string QueueDepth { get; set; } = "Unknown";
     public string Firmware { get; set; } = string.Empty;
 
+    /// <summary>True for an NVMe controller row. False for a drive bound to nvmedisk.sys: on the
+    /// native stack stornvme keeps the controller and nvmedisk binds the disk under it, so the
+    /// binding evidence (INF, provider, IDs) lives on the disk.</summary>
+    public bool IsController { get; set; }
+    /// <summary>The controller a drive row sits under (empty for controller rows).</summary>
+    public string ParentInstanceId { get; set; } = string.Empty;
+    /// <summary>Controller rows: the driver service on the drive(s) under it, "disk" on the
+    /// legacy stack and "nvmedisk" on the native one.</summary>
+    public string DiskDriver { get; set; } = string.Empty;
+    /// <summary>Row tag for text output: NATIVE or LEGACY for a controller, DRIVE for a drive
+    /// on nvmedisk.sys.</summary>
+    public string StackLabel => IsController ? (IsNative ? "NATIVE" : "LEGACY") : IsNative ? "DRIVE" : "LEGACY";
+    /// <summary>Where the row sits: a controller's drive driver, or a drive's controller.</summary>
+    public string StackDetail => IsController
+        ? $"drive driver={(string.IsNullOrWhiteSpace(DiskDriver) ? "none found" : DiskDriver)}"
+        : string.IsNullOrWhiteSpace(ParentInstanceId) ? string.Empty : $"controller={ParentInstanceId}";
+
     // PnP driver-method evidence (RD P1). When nvmedisk.sys is bound with no patch
     // breadcrumbs, these fields let a reader tell an official rollout from a forced
     // "driver method" install: a forced install shows a non-Microsoft INF/provider or a
@@ -58,30 +75,47 @@ internal sealed record PnpUtilDriverQueryResult(
     public bool Success => ExitCode == 0 && string.IsNullOrWhiteSpace(ExecutionError);
 }
 
+/// <summary>A present storage controller or disk, read from WMI and the PnP tree.</summary>
+internal sealed record PnpStorageDevice(
+    string DeviceId,
+    string Name,
+    string PnpClass,
+    string ClassGuid,
+    string Service,
+    IReadOnlyList<string> HardwareIds,
+    IReadOnlyList<string> CompatibleIds,
+    string InfName,
+    string DriverVersion,
+    string DriverProvider,
+    string ParentDeviceId);
+
 public class PerControllerAuditReport
 {
     public List<ControllerAudit> Controllers { get; set; } = new();
-    public int NativeCount => Controllers.Count(c => c.IsNative);
-    public int LegacyCount => Controllers.Count(c => !c.IsNative);
+    /// <summary>Drives bound to nvmedisk.sys.</summary>
+    public int NativeCount => NativeBindings.Count();
+    /// <summary>NVMe controllers with no drive on nvmedisk.sys.</summary>
+    public int LegacyCount => Controllers.Count(c => c.IsController && !c.IsNative);
+    public IEnumerable<ControllerAudit> NativeBindings => Controllers.Where(c => c.IsNative && !c.IsController);
     public int CandidateProbeFailureCount => Controllers.Count(c => !c.DriverCandidateProbeSucceeded);
     public string Summary { get; set; } = string.Empty;
     public DateTimeOffset ObservedAtUtc { get; set; }
 
     /// <summary>
-    /// Pure renderer for support-bundle PnP evidence (RD P1). For every native
-    /// (nvmedisk.sys-bound) controller it prints the INF, driver provider, device class, and
+    /// Pure renderer for support-bundle PnP evidence (RD P1). For every drive bound to
+    /// nvmedisk.sys it prints the INF, driver provider, device class, and
     /// hardware/compatible IDs so a triager can distinguish Microsoft's official rollout from a
     /// forced Device Manager/PnPUtil "driver method" install. Returns a short "no native
     /// controllers" line when nothing is bound to the native stack.
     /// </summary>
     public string RenderForcedDriverEvidence()
     {
-        var native = Controllers.Where(c => c.IsNative).ToList();
+        var native = NativeBindings.ToList();
         if (native.Count == 0)
-            return "No nvmedisk.sys-bound controllers. No forced-driver evidence to capture.";
+            return "No drives bound to nvmedisk.sys. No forced-driver evidence to capture.";
 
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine("nvmedisk.sys is bound on the controllers below. A Microsoft INF/provider with");
+        sb.AppendLine("nvmedisk.sys is bound on the drives below. A Microsoft INF/provider with");
         sb.AppendLine("no patch breadcrumbs indicates the official rollout; a non-Microsoft provider or a");
         sb.AppendLine("manually-matched compatible ID indicates a forced 'driver method' install that must");
         sb.AppendLine("be rolled back in Device Manager or with pnputil after collecting driver-store evidence.");
@@ -149,59 +183,15 @@ public static class PerControllerAuditService
     public static PerControllerAuditReport Audit()
     {
         var report = new PerControllerAuditReport { ObservedAtUtc = DateTimeOffset.UtcNow };
+        string? enumerationError = null;
 
         try
         {
-            // Win32_PnPSignedDriver gives us DriverName + InfName + DeviceID for storage
-            // controllers. Filter on DeviceClass=SCSIAdapter|DiskDrive for both NVMe and SCSI.
-            using var search = new ManagementObjectSearcher(
-                "SELECT DeviceID, FriendlyName, DriverName, InfName, DriverVersion, DeviceClass, " +
-                "DriverProviderName, HardWareID, CompatID " +
-                "FROM Win32_PnPSignedDriver " +
-                "WHERE DeviceClass='SCSIAdapter' OR DeviceClass='DiskDrive'");
-            using var collection = WmiQueryHelper.ExecuteWithTimeout(search);
-            foreach (var raw in collection)
-            {
-                if (raw is not ManagementObject mo) continue;
-                using (mo)
-                {
-                    var devId = (mo["DeviceID"] as string) ?? string.Empty;
-                    var driver = (mo["DriverName"] as string) ?? string.Empty;
-                    var inf = (mo["InfName"] as string) ?? string.Empty;
-                    var name = (mo["FriendlyName"] as string) ?? string.Empty;
-                    if (string.IsNullOrEmpty(driver)) continue;
-
-                    var isNvme = driver.IndexOf("nvme", StringComparison.OrdinalIgnoreCase) >= 0
-                              || inf.IndexOf("nvme", StringComparison.OrdinalIgnoreCase) >= 0;
-                    if (!isNvme) continue;
-
-                    var hardwareIds = AllOf(mo["HardWareID"]);
-                    var compatibleIds = AllOf(mo["CompatID"]);
-
-                    report.Controllers.Add(new ControllerAudit
-                    {
-                        InstanceId = devId,
-                        FriendlyName = name,
-                        BoundDriver = driver,
-                        BoundDriverVersion = (mo["DriverVersion"] as string) ?? string.Empty,
-                        IsNative = driver.IndexOf("nvmedisk", StringComparison.OrdinalIgnoreCase) >= 0,
-                        InfName = inf,
-                        DriverProvider = (mo["DriverProviderName"] as string) ?? string.Empty,
-                        DeviceClass = (mo["DeviceClass"] as string) ?? string.Empty,
-                        // HardWareID / CompatID come back as string[] in WMI; take the primary entry.
-                        HardwareId = hardwareIds.FirstOrDefault() ?? string.Empty,
-                        CompatibleId = compatibleIds.FirstOrDefault() ?? string.Empty,
-                        HardwareIds = hardwareIds,
-                        CompatibleIds = compatibleIds,
-                        ObservedAtUtc = report.ObservedAtUtc,
-                    });
-                }
-            }
+            report.Controllers = BuildControllerAudits(ReadStorageDevices(), report.ObservedAtUtc);
         }
-
-        catch
+        catch (Exception ex)
         {
-            // WMI refusal: return whatever we managed to get.
+            enumerationError = $"{ex.GetType().Name}: {ex.Message}";
         }
 
         Parallel.ForEach(
@@ -211,13 +201,156 @@ public static class PerControllerAuditService
                 controller,
                 QueryDriverCandidates(controller.InstanceId)));
 
-        report.Summary = report.Controllers.Count == 0
-            ? "No NVMe controllers detected (or WMI query denied)."
-            : $"NVMe controllers: {report.NativeCount} native, {report.LegacyCount} legacy." +
-              (report.CandidateProbeFailureCount == 0
-                  ? " Driver candidate/rank evidence captured for every controller."
-                  : $" Driver candidate/rank evidence unavailable for {report.CandidateProbeFailureCount} controller(s).");
+        report.Summary = DescribeSummary(report, enumerationError);
         return report;
+    }
+
+    internal static string DescribeSummary(PerControllerAuditReport report, string? enumerationError)
+    {
+        if (!string.IsNullOrWhiteSpace(enumerationError))
+            return $"NVMe controllers could not be read from WMI ({enumerationError}).";
+        var controllers = report.Controllers.Count(c => c.IsController);
+        if (controllers == 0 && report.NativeCount == 0)
+            return "No NVMe controllers detected.";
+        return $"NVMe controllers: {controllers} ({controllers - report.LegacyCount} with a drive on nvmedisk.sys, {report.LegacyCount} on the legacy stack)." +
+               (report.CandidateProbeFailureCount == 0
+                   ? " Driver candidate/rank evidence captured for every device."
+                   : $" Driver candidate/rank evidence unavailable for {report.CandidateProbeFailureCount} device(s).");
+    }
+
+    /// <summary>
+    /// Turns the present storage devices into audit rows: one per NVMe controller, plus one per
+    /// drive bound to nvmedisk.sys. On the native stack stornvme keeps the controller and the
+    /// disk under it moves to the Storage disks class on nvmedisk, so a controller counts as
+    /// native when a drive under it is, and that drive's row carries the binding evidence.
+    /// </summary>
+    internal static List<ControllerAudit> BuildControllerAudits(
+        IReadOnlyList<PnpStorageDevice> devices,
+        DateTimeOffset observedAtUtc)
+    {
+        var audits = new List<ControllerAudit>();
+        foreach (var controller in devices.Where(IsNvmeController))
+        {
+            var children = devices
+                .Where(d => !IsNvmeController(d) &&
+                            string.Equals(d.ParentDeviceId, controller.DeviceId, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+            var driveNames = children.Select(c => c.Name)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var audit = ToAudit(controller, observedAtUtc);
+            audit.IsController = true;
+            audit.IsNative = children.Any(IsNativeNvmeDisk);
+            audit.DiskDriver = string.Join(", ", children.Select(DriverOf)
+                .Where(d => !string.IsNullOrWhiteSpace(d))
+                .Distinct(StringComparer.OrdinalIgnoreCase));
+            if (driveNames.Count > 0)
+                audit.FriendlyName = $"{audit.FriendlyName} ({string.Join(", ", driveNames)})";
+            audits.Add(audit);
+        }
+        foreach (var disk in devices.Where(IsNativeNvmeDisk))
+        {
+            var audit = ToAudit(disk, observedAtUtc);
+            audit.IsNative = true;
+            audit.ParentInstanceId = disk.ParentDeviceId;
+            audits.Add(audit);
+        }
+        return audits;
+    }
+
+    // An NVMe controller is a storage controller whose PCI class code is 01 08 02 (NVM Express),
+    // which also catches vendor miniports with an oemNN.inf, or one an NVMe driver serves.
+    private static bool IsNvmeController(PnpStorageDevice device) =>
+        string.Equals(device.PnpClass, "SCSIAdapter", StringComparison.OrdinalIgnoreCase) &&
+        !IsNativeNvmeDisk(device) &&
+        (device.CompatibleIds.Concat(device.HardwareIds).Any(id => id.Contains("CC_010802", StringComparison.OrdinalIgnoreCase)) ||
+         device.Service.Contains("nvme", StringComparison.OrdinalIgnoreCase) ||
+         device.InfName.Contains("nvme", StringComparison.OrdinalIgnoreCase));
+
+    private static bool IsNativeNvmeDisk(PnpStorageDevice device) =>
+        string.Equals(device.ClassGuid, Models.AppConfig.SafeBootGuid, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(device.PnpClass, "NvmeDisk", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(device.Service, "nvmedisk", StringComparison.OrdinalIgnoreCase) ||
+        device.InfName.Contains("nvmedisk", StringComparison.OrdinalIgnoreCase);
+
+    private static string DriverOf(PnpStorageDevice device) =>
+        !string.IsNullOrWhiteSpace(device.Service)
+            ? device.Service
+            : Path.GetFileNameWithoutExtension(device.InfName);
+
+    private static ControllerAudit ToAudit(PnpStorageDevice device, DateTimeOffset observedAtUtc) => new()
+    {
+        InstanceId = device.DeviceId,
+        FriendlyName = device.Name,
+        BoundDriver = DriverOf(device),
+        BoundDriverVersion = device.DriverVersion,
+        InfName = device.InfName,
+        DriverProvider = device.DriverProvider,
+        DeviceClass = device.PnpClass,
+        HardwareId = device.HardwareIds.FirstOrDefault() ?? string.Empty,
+        CompatibleId = device.CompatibleIds.FirstOrDefault() ?? string.Empty,
+        HardwareIds = [.. device.HardwareIds],
+        CompatibleIds = [.. device.CompatibleIds],
+        ObservedAtUtc = observedAtUtc,
+    };
+
+    /// <summary>
+    /// Storage controllers and disks as Windows reports them. Win32_PnPSignedDriver leaves
+    /// DriverName blank on current Windows (26100 and 26300 alike) and returns only the first
+    /// hardware and compatible ID, so the service, class and full ID lists come from
+    /// Win32_PnPEntity, and the INF, version and provider from Win32_PnPSignedDriver.
+    /// </summary>
+    private static List<PnpStorageDevice> ReadStorageDevices()
+    {
+        var signed = new Dictionary<string, (string Inf, string Version, string Provider)>(StringComparer.OrdinalIgnoreCase);
+        using (var driverSearch = new ManagementObjectSearcher(
+                   "SELECT DeviceID, InfName, DriverVersion, DriverProviderName FROM Win32_PnPSignedDriver " +
+                   "WHERE DeviceClass='SCSIAdapter' OR DeviceClass='DiskDrive' OR DeviceClass='NvmeDisk' " +
+                   $"OR ClassGuid='{Models.AppConfig.SafeBootGuid.ToLowerInvariant()}'"))
+        using (var drivers = WmiQueryHelper.ExecuteWithTimeout(driverSearch))
+        {
+            foreach (var raw in drivers)
+            {
+                if (raw is not ManagementObject mo) continue;
+                using (mo)
+                {
+                    if (mo["DeviceID"] is not string id || string.IsNullOrWhiteSpace(id)) continue;
+                    signed[id] = ((mo["InfName"] as string) ?? string.Empty,
+                                  (mo["DriverVersion"] as string) ?? string.Empty,
+                                  (mo["DriverProviderName"] as string) ?? string.Empty);
+                }
+            }
+        }
+
+        var devices = new List<PnpStorageDevice>();
+        using var search = new ManagementObjectSearcher(
+            "SELECT DeviceID, Name, PNPClass, ClassGuid, Service, HardwareID, CompatibleID FROM Win32_PnPEntity " +
+            "WHERE PNPClass='SCSIAdapter' OR PNPClass='DiskDrive' OR PNPClass='NvmeDisk' " +
+            $"OR ClassGuid='{Models.AppConfig.SafeBootGuid.ToLowerInvariant()}'");
+        using var collection = WmiQueryHelper.ExecuteWithTimeout(search);
+        foreach (var raw in collection)
+        {
+            if (raw is not ManagementObject mo) continue;
+            using (mo)
+            {
+                if (mo["DeviceID"] is not string id || string.IsNullOrWhiteSpace(id)) continue;
+                signed.TryGetValue(id, out var driver);
+                devices.Add(new PnpStorageDevice(
+                    DeviceId: id,
+                    Name: (mo["Name"] as string) ?? string.Empty,
+                    PnpClass: (mo["PNPClass"] as string) ?? string.Empty,
+                    ClassGuid: (mo["ClassGuid"] as string) ?? string.Empty,
+                    Service: (mo["Service"] as string) ?? string.Empty,
+                    HardwareIds: AllOf(mo["HardwareID"]),
+                    CompatibleIds: AllOf(mo["CompatibleID"]),
+                    InfName: driver.Inf ?? string.Empty,
+                    DriverVersion: driver.Version ?? string.Empty,
+                    DriverProvider: driver.Provider ?? string.Empty,
+                    ParentDeviceId: PnpDeviceTreeService.GetParentDeviceId(id) ?? string.Empty));
+            }
+        }
+        return devices;
     }
 
     internal static void PopulateDriverCandidates(
@@ -381,7 +514,9 @@ public static class PerControllerAuditService
 
     internal static bool HasCustomNativeWorkaroundEvidence(ControllerAudit controller)
     {
-        if (!MentionsNativeDriver(controller))
+        // A controller row keeps its own miniport (a vendor one has an oemNN.inf) even when a
+        // drive under it is native; the forced-install evidence is on the drive's row.
+        if (controller.IsController || !MentionsNativeDriver(controller))
             return false;
 
         return HasNonMicrosoftNativeInf(controller) || HasScsiDiskNvmeCustomMatch(controller);
@@ -419,8 +554,8 @@ public static class PerControllerAuditService
             ? ids
             : string.IsNullOrWhiteSpace(primary) ? Array.Empty<string>() : new[] { primary };
 
-    // WMI string-array properties (HardWareID, CompatID) arrive as string[]; some providers
-    // return a bare string.
+    // Win32_PnPEntity's HardwareID and CompatibleID arrive as string[]; Win32_PnPSignedDriver's
+    // HardWareID and CompatID are a bare string holding only the first entry.
     private static List<string> AllOf(object? value) => value switch
     {
         string[] arr => arr.Where(s => !string.IsNullOrWhiteSpace(s)).ToList(),

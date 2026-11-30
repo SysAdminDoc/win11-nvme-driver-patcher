@@ -75,9 +75,12 @@ public static class HtmlDashboardService
         Section(sb, "Per-controller audit", () =>
         {
             if (controllers is null || controllers.Controllers.Count == 0) { sb.AppendLine("<div class=\"muted\">No controllers visible.</div>"); return; }
-            sb.AppendLine("<div class=\"card\"><table><tr><th>Controller</th><th>Driver</th><th>Status</th></tr>");
+            sb.AppendLine("<div class=\"card\"><table><tr><th>Device</th><th>Driver</th><th>Drive driver</th><th>Status</th></tr>");
             foreach (var c in controllers.Controllers)
-                sb.AppendLine($"<tr><td>{WebEscape(c.FriendlyName)}</td><td><code>{WebEscape(c.BoundDriver)}</code></td><td class=\"{(c.IsNative ? "ok" : "warn")}\">{(c.IsNative ? "native" : "legacy")}</td></tr>");
+            {
+                var status = c.IsController ? (c.IsNative ? "native" : "legacy") : c.IsNative ? "drive on nvmedisk" : "legacy";
+                sb.AppendLine($"<tr><td>{WebEscape(c.FriendlyName)}</td><td><code>{WebEscape(c.BoundDriver)}</code></td><td><code>{WebEscape(c.DiskDriver)}</code></td><td class=\"{(c.IsNative ? "ok" : "warn")}\">{status}</td></tr>");
+            }
             sb.AppendLine("</table></div>");
         });
 

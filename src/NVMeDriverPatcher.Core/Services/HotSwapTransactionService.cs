@@ -304,24 +304,8 @@ public static partial class HotSwapService
         public List<string> DescribeBitLockerRisk(List<MountedVolume> volumes) =>
             HotSwapService.DescribeBitLockerRisk(volumes);
 
-        public unsafe string? ResolveControllerDeviceId(string diskDeviceId)
-        {
-            if (string.IsNullOrWhiteSpace(diskDeviceId)) return null;
-            var locate = NativeMethods.CM_Locate_DevNode(
-                out var diskDevInst, diskDeviceId, NativeMethods.CM_LOCATE_DEVNODE_NORMAL);
-            if (locate != NativeMethods.CR_SUCCESS) return null;
-            var parentResult = NativeMethods.CM_Get_Parent(out var parentDevInst, diskDevInst, 0);
-            if (parentResult != NativeMethods.CR_SUCCESS) return null;
-            var sizeResult = NativeMethods.CM_Get_Device_ID_Size(out var length, parentDevInst, 0);
-            if (sizeResult != NativeMethods.CR_SUCCESS || length == 0 || length > 4096) return null;
-
-            var buffer = new char[length + 1];
-            fixed (char* pointer = buffer)
-            {
-                var idResult = NativeMethods.CM_Get_Device_ID(parentDevInst, pointer, (uint)buffer.Length, 0);
-                return idResult == NativeMethods.CR_SUCCESS ? new string(buffer, 0, (int)length) : null;
-            }
-        }
+        public string? ResolveControllerDeviceId(string diskDeviceId) =>
+            PnpDeviceTreeService.GetParentDeviceId(diskDeviceId);
 
         public PlatformOperation FlushVolume(MountedVolume volume)
         {

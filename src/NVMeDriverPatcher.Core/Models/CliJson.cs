@@ -204,6 +204,9 @@ public static class CliJson
         Controllers = report.Controllers.Select(c => new ControllerJson
         {
             IsNative = c.IsNative,
+            IsController = c.IsController,
+            ParentInstanceId = c.ParentInstanceId,
+            DiskDriver = c.DiskDriver,
             FriendlyName = c.FriendlyName,
             BoundDriver = c.BoundDriver,
             BoundDriverVersion = c.BoundDriverVersion,
@@ -504,6 +507,9 @@ public sealed class PayloadIssueJson
 public sealed class ControllerJson
 {
     public bool IsNative { get; set; }
+    public bool IsController { get; set; }
+    public string ParentInstanceId { get; set; } = string.Empty;
+    public string DiskDriver { get; set; } = string.Empty;
     public string FriendlyName { get; set; } = string.Empty;
     public string BoundDriver { get; set; } = string.Empty;
     public string BoundDriverVersion { get; set; } = string.Empty;

@@ -487,7 +487,9 @@ class Program
         Console.WriteLine($"Observed UTC: {report.ObservedAtUtc:o}");
         foreach (var c in report.Controllers)
         {
-            Console.WriteLine($"  {(c.IsNative ? "[NATIVE] " : "[LEGACY] ")}{c.FriendlyName}  driver={c.BoundDriver}  id={c.InstanceId}");
+            Console.WriteLine($"  [{c.StackLabel}] {c.FriendlyName}  driver={c.BoundDriver}  id={c.InstanceId}");
+            if (!string.IsNullOrEmpty(c.StackDetail))
+                Console.WriteLine($"      {c.StackDetail}");
             Console.WriteLine($"      inf={c.InfName}  provider={c.DriverProvider}  version={c.BoundDriverVersion}  class={c.DeviceClass}");
             if (!c.DriverCandidateProbeSucceeded)
             {

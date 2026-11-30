@@ -18,7 +18,7 @@ public sealed class PerControllerAuditServiceTests
 
         var text = report.RenderForcedDriverEvidence();
 
-        Assert.Contains("No nvmedisk.sys-bound controllers", text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("No drives bound to nvmedisk.sys", text, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -265,5 +265,126 @@ public sealed class PerControllerAuditServiceTests
         Assert.Contains("oem42.inf", evidence, StringComparison.Ordinal);
         Assert.Contains("rank=00FF1001", evidence, StringComparison.Ordinal);
         Assert.Contains("Candidate error: PnPUtil timed out", evidence, StringComparison.Ordinal);
+    }
+
+    // Issue #20 and a 26300.9974 desktop: Win32_PnPSignedDriver leaves DriverName blank on
+    // current Windows, so every row was skipped and the audit said "No NVMe controllers detected"
+    // next to two NVMe SSDs. These rows mirror what WMI returned on that desktop.
+    private const string SamsungController = @"PCI\VEN_144D&DEV_A80D&SUBSYS_A801144D&REV_00\4&29ED5469&0&00D8";
+    private const string KioxiaController = @"PCI\VEN_1E0F&DEV_001A&SUBSYS_001A1E0F&REV_01\4&1FF18CEE&0&00DC";
+
+    private static PnpStorageDevice Device(
+        string id, string name, string pnpClass, string service, string inf,
+        string parent = "", string classGuid = "", string[]? compat = null, string provider = "Microsoft") =>
+        new(id, name, pnpClass, classGuid, service, [], compat ?? [], inf, "10.0.26100.9974", provider, parent);
+
+    private static PnpStorageDevice NvmeController(string id, string service = "stornvme", string inf = "stornvme.inf", string provider = "Microsoft") =>
+        Device(id, "Standard NVM Express Controller", "SCSIAdapter", service, inf,
+            compat: [@"PCI\VEN_144D&DEV_A80D", @"PCI\VEN_144D&CC_010802", @"PCI\CC_010802"], provider: provider);
+
+    private static List<PnpStorageDevice> LegacyDesktop() =>
+    [
+        NvmeController(SamsungController),
+        NvmeController(KioxiaController),
+        Device(@"SCSI\DISK&VEN_NVME&PROD_PM9C1B_SAMSUNG_1\5&1A46E66&0&000000", "PM9C1b Samsung 1024GB", "DiskDrive", "disk", "disk.inf", parent: SamsungController),
+        Device(@"SCSI\DISK&VEN_NVME&PROD_BG6_KIOXIA_1024G\5&134C7E3E&0&000000", "BG6 KIOXIA 1024GB", "DiskDrive", "disk", "disk.inf", parent: KioxiaController),
+        Device(@"SCSI\DISK&VEN_SAMSUNG&PROD_SSD_870_EVO_4TB\4&22225783&0&020000", "Samsung SSD 870 EVO 4TB", "DiskDrive", "disk", "disk.inf", parent: @"PCI\VEN_1022&DEV_43F6\SATA"),
+        Device(@"ROOT\SPACEPORT\0000", "Microsoft Storage Spaces Controller", "SCSIAdapter", "spaceport", "spaceport.inf"),
+        Device(@"{8E7BD593-6E6C-4C52-86A6-77175494DD8E}\MSVHDHBA\1&3030E83&0&01", "Microsoft VHD Loopback Controller", "SCSIAdapter", "vhdmp", "vhdmp.inf"),
+    ];
+
+    [Fact]
+    public void BuildControllerAudits_ListsNvmeControllersWhenWindowsLeavesDriverNameBlank()
+    {
+        var report = new PerControllerAuditReport
+        {
+            Controllers = PerControllerAuditService.BuildControllerAudits(LegacyDesktop(), DateTimeOffset.UnixEpoch)
+        };
+
+        Assert.Equal(2, report.Controllers.Count);
+        Assert.All(report.Controllers, c =>
+        {
+            Assert.True(c.IsController);
+            Assert.False(c.IsNative);
+            Assert.Equal("stornvme", c.BoundDriver);
+            Assert.Equal("disk", c.DiskDriver);
+        });
+        Assert.Contains(report.Controllers, c => c.FriendlyName == "Standard NVM Express Controller (PM9C1b Samsung 1024GB)");
+        Assert.Contains(report.Controllers, c => c.FriendlyName == "Standard NVM Express Controller (BG6 KIOXIA 1024GB)");
+        Assert.Equal(0, report.NativeCount);
+        Assert.Equal(2, report.LegacyCount);
+    }
+
+    [Fact]
+    public void BuildControllerAudits_NativeDriveCountsOnceAndMarksItsController()
+    {
+        // On the native stack stornvme keeps the controller; the disk under it moves to the
+        // Storage disks class on nvmedisk (seen on the 24H2 rig). That's one native drive, not
+        // one native plus one legacy.
+        var devices = new List<PnpStorageDevice>
+        {
+            NvmeController(SamsungController),
+            Device(@"SCSI\DISK&VEN_NVME&PROD_PM9C1B_SAMSUNG_1\5&1A46E66&0&000000", "PM9C1b Samsung 1024GB", "NvmeDisk", "nvmedisk", "nvmedisk.inf",
+                parent: SamsungController, classGuid: "{75416e63-5912-4dfa-ae8f-3efaccaffb14}", compat: ["GenNvmeDisk"]),
+            NvmeController(KioxiaController),
+            Device(@"SCSI\DISK&VEN_NVME&PROD_BG6_KIOXIA_1024G\5&134C7E3E&0&000000", "BG6 KIOXIA 1024GB", "DiskDrive", "disk", "disk.inf", parent: KioxiaController),
+        };
+
+        var report = new PerControllerAuditReport
+        {
+            Controllers = PerControllerAuditService.BuildControllerAudits(devices, DateTimeOffset.UnixEpoch)
+        };
+
+        Assert.Equal(1, report.NativeCount);
+        Assert.Equal(1, report.LegacyCount);
+        var samsung = Assert.Single(report.Controllers, c => c.IsController && c.InstanceId == SamsungController);
+        Assert.True(samsung.IsNative);
+        Assert.Equal("nvmedisk", samsung.DiskDriver);
+        var binding = Assert.Single(report.Controllers, c => !c.IsController);
+        Assert.Equal(SamsungController, binding.ParentInstanceId);
+        Assert.Equal("nvmedisk", binding.BoundDriver);
+
+        var evidence = report.RenderForcedDriverEvidence();
+        Assert.Contains("nvmedisk.inf", evidence, StringComparison.Ordinal);
+        Assert.DoesNotContain("stornvme.inf", evidence, StringComparison.Ordinal);
+        Assert.Empty(PerControllerAuditService.FindCustomNativeWorkaroundEvidence(report.Controllers));
+    }
+
+    [Fact]
+    public void BuildControllerAudits_KeepsAnOemNvmeControllerByItsClassCode()
+    {
+        // A vendor NVMe miniport has an oemNN.inf and its own service, so only the PCI class
+        // code (01 08 02) says it's NVMe. Its row is a controller, never forced-driver evidence.
+        var devices = new List<PnpStorageDevice>
+        {
+            NvmeController(SamsungController, service: "secnvme", inf: "oem12.inf", provider: "Samsung Electronics Co., Ltd"),
+            Device(@"SCSI\DISK&VEN_NVME&PROD_SAMSUNG\5&1&0&000000", "Samsung SSD 990 PRO 2TB", "DiskDrive", "disk", "disk.inf", parent: SamsungController),
+        };
+
+        var audits = PerControllerAuditService.BuildControllerAudits(devices, DateTimeOffset.UnixEpoch);
+
+        var controller = Assert.Single(audits);
+        Assert.Equal("secnvme", controller.BoundDriver);
+        Assert.False(controller.IsNative);
+        Assert.Empty(PerControllerAuditService.FindCustomNativeWorkaroundEvidence(audits));
+    }
+
+    [Fact]
+    public void DescribeSummary_TellsAFailedQueryApartFromNoControllers()
+    {
+        Assert.Equal("No NVMe controllers detected.",
+            PerControllerAuditService.DescribeSummary(new PerControllerAuditReport(), enumerationError: null));
+
+        var failed = PerControllerAuditService.DescribeSummary(new PerControllerAuditReport(), "ManagementException: Access denied");
+        Assert.StartsWith("NVMe controllers could not be read", failed, StringComparison.Ordinal);
+        Assert.Contains("Access denied", failed, StringComparison.Ordinal);
+
+        var legacy = new PerControllerAuditReport
+        {
+            Controllers = PerControllerAuditService.BuildControllerAudits(LegacyDesktop(), DateTimeOffset.UnixEpoch)
+        };
+        foreach (var c in legacy.Controllers) c.DriverCandidateProbeSucceeded = true;
+        Assert.StartsWith("NVMe controllers: 2 (0 with a drive on nvmedisk.sys, 2 on the legacy stack).",
+            PerControllerAuditService.DescribeSummary(legacy, enumerationError: null), StringComparison.Ordinal);
     }
 }
