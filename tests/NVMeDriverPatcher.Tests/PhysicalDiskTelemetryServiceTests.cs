@@ -4,22 +4,26 @@ namespace NVMeDriverPatcher.Tests;
 
 // The live `Collect()` path requires WMI and a real `root\Microsoft\Windows\Storage`
 // namespace — exercising it in unit tests would either be a no-op (no disks) or a
-// non-deterministic live-machine test. Instead we test the small pure helpers that
-// guard the WHERE-clause injection fix (v4.6).
+// non-deterministic live-machine test. Instead we test the small pure helpers: the
+// per-disk reliability-counter query and the status name maps.
 public sealed class PhysicalDiskTelemetryServiceTests
 {
-    [Theory]
-    [InlineData("", "")]
-    [InlineData("0", "0")]
-    [InlineData("42", "42")]
-    [InlineData("it's", @"it\'s")]                 // single quote escaped
-    [InlineData(@"C:\path\with\backslashes",
-                @"C:\\path\\with\\backslashes")]  // backslash escaped first so the quote
-                                                   // escape doesn't double-escape the \
-    [InlineData(@"mix'ed\path\'s", @"mix\'ed\\path\\\'s")]
-    public void EscapeWqlString_HandlesQuotesAndBackslashes(string input, string expected)
+    [Fact]
+    public void ReliabilityCounterQuery_FollowsTheDiskAssociation()
     {
-        Assert.Equal(expected, PhysicalDiskTelemetryService.EscapeWqlString(input));
+        // MSFT_StorageReliabilityCounter can't be enumerated on its own: on 26300.9974 the old
+        // `SELECT ... WHERE DeviceId=` returned no rows for every disk, so temperature, wear and
+        // power-on hours were always blank. Windows only reaches it from the disk. The ObjectId
+        // also carries embedded double quotes, so a hand-escaped path came back "Invalid query";
+        // the query has to start from the disk's own WMI path.
+        const string relativePath =
+            "MSFT_PhysicalDisk.ObjectId=\"{1}\\\\\\\\HOST\\\\root/Microsoft/Windows/Storage/Providers_v2\\\\SPACES_PhysicalDisk.ObjectId=\\\"{9a8fc75b}:PD:{b4b6a96b}\\\"\"";
+
+        var query = PhysicalDiskTelemetryService.BuildReliabilityCounterQuery(relativePath);
+
+        Assert.StartsWith("associators of {" + relativePath + "}", query, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("resultclass = MSFT_StorageReliabilityCounter", query, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("DeviceId", query, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

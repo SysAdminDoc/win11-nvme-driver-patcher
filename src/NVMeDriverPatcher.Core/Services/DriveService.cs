@@ -265,12 +265,15 @@ public static class DriveService
 
                 try
                 {
-                    var objectId = EscapeWqlLiteral(disk["ObjectId"]?.ToString());
-                    if (objectId.Length > 0)
+                    // From the disk's own WMI path: the hand-built `{MSFT_Disk.ObjectId='...'}`
+                    // this used before is rejected as an invalid query (the ObjectId carries
+                    // backslashes and double quotes), so temperature and wear were always N/A.
+                    var diskPath = disk.Path?.RelativePath;
+                    if (!string.IsNullOrWhiteSpace(diskPath))
                     {
                         using var relSearch = new ManagementObjectSearcher(
                             @"root\Microsoft\Windows\Storage",
-                            $"ASSOCIATORS OF {{MSFT_Disk.ObjectId='{objectId}'}} WHERE AssocClass=MSFT_DiskToStorageReliabilityCounter");
+                            PhysicalDiskTelemetryService.BuildReliabilityCounterQuery(diskPath));
                         foreach (var rel in Enumerate(relSearch))
                         {
                             int? temp = AsInt(rel["Temperature"]);
@@ -488,9 +491,6 @@ public static class DriveService
 
         return null;
     }
-
-    private static string EscapeWqlLiteral(string? value) =>
-        string.IsNullOrEmpty(value) ? string.Empty : value.Replace("'", "''");
 
     internal static string DescribeHealthStatus(object? value)
     {
