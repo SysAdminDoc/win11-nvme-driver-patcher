@@ -799,7 +799,11 @@ public partial class MainViewModel : ObservableObject
     /// What the status card and the overview read from the registry, the FeatureStore and the
     /// benchmark history file. Gathered on the thread pool; applying it touches only view-model state.
     /// </summary>
-    internal sealed record PatchStateSnapshot(PatchStatus Status, bool FallbackEvidence, bool HasBenchmarkHistory);
+    internal sealed record PatchStateSnapshot(
+        PatchStatus Status,
+        bool FallbackEvidence,
+        bool HasBenchmarkHistory,
+        FirmwareUpdatePendingState? FirmwareMarker = null);
 
     // Pure gather: registry, FeatureStore and the history file. No view-model state, no dispatcher.
     internal static PatchStateSnapshot GatherPatchState(string workingDir)
@@ -808,7 +812,8 @@ public partial class MainViewModel : ObservableObject
         bool fallbackEvidence = false;
         try { fallbackEvidence = FeatureStoreWriterService.HasFallbackEvidence(); } catch { }
         bool hasBenchmarkHistory = BenchmarkService.GetHistory(workingDir).Count > 0;
-        return new PatchStateSnapshot(status, fallbackEvidence, hasBenchmarkHistory);
+        var firmwareMarker = FirmwareUpdateWorkflowService.ReadMarker(workingDir);
+        return new PatchStateSnapshot(status, fallbackEvidence, hasBenchmarkHistory, firmwareMarker);
     }
 
     // After apply, remove, a benchmark or a failed command. Starts on the UI thread, gathers on
@@ -836,6 +841,7 @@ public partial class MainViewModel : ObservableObject
     private void UpdateStatusDisplay(PatchStateSnapshot state)
     {
         var status = state.Status;
+        ApplyFirmwareUpdateState(state.FirmwareMarker);
 
         // RD-004: when Microsoft's official rollout enabled the driver (active with no
         // user-driven evidence), "apply the patch" is an obsolete job — pivot the hero

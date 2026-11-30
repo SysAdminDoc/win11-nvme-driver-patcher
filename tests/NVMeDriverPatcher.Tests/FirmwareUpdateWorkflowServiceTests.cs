@@ -165,4 +165,45 @@ public sealed class FirmwareUpdateWorkflowServiceTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(nudge.HowToUpdateUrl));
         Assert.Equal(nudge.UpdateToolUrl, nudge.HowToUpdateUrl);
     }
+
+    [Fact]
+    public void BuildNudges_CoversEveryNvmeDriveWithItsFirmware()
+    {
+        var preflight = new PreflightResult
+        {
+            CachedDrives =
+            [
+                new SystemDrive { Name = "Samsung SSD 990 PRO 2TB", IsNVMe = true },
+                new SystemDrive { Name = "Samsung SSD 870 EVO 4TB", IsNVMe = false },
+            ],
+            DriverInfo = new NVMeDriverDetails { FirmwareVersions = { ["Samsung SSD 990 PRO 2TB"] = "4B2QJXD7" } },
+        };
+
+        var nudge = Assert.Single(FirmwareUpdateWorkflowService.BuildNudges(preflight));
+
+        Assert.Equal("Samsung SSD 990 PRO 2TB", nudge.DriveModel);
+        Assert.Equal("4B2QJXD7", nudge.CurrentFirmware);
+        Assert.Equal("Samsung", nudge.Vendor);
+    }
+
+    [Fact]
+    public void DescribePending_NamesTheRememberedProfile()
+    {
+        FirmwareUpdateWorkflowService.WriteMarker(_config, PatchProfile.Full, "2026-11-30T15:00:00Z");
+
+        var text = FirmwareUpdateWorkflowService.DescribePending(FirmwareUpdateWorkflowService.ReadMarker(_dir)!);
+
+        Assert.StartsWith("Native NVMe has been off for a firmware update since ", text, StringComparison.Ordinal);
+        Assert.Contains("put the Full profile back", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DescribePending_ToleratesAMarkerItCantParse()
+    {
+        var text = FirmwareUpdateWorkflowService.DescribePending(
+            new FirmwareUpdatePendingState { Profile = "Turbo", DisabledAt = "yesterday" });
+
+        Assert.StartsWith("Native NVMe has been off for a firmware update. ", text, StringComparison.Ordinal);
+        Assert.Contains("put the current profile back", text, StringComparison.Ordinal);
+    }
 }

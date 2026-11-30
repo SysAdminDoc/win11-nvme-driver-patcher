@@ -1539,14 +1539,7 @@ class Program
         }
 
         // Map detected NVMe drives to their vendor firmware-update guides.
-        var preflight = PreflightService.RunAll();
-        var nudges = new List<FirmwareUpdateNudge>();
-        foreach (var d in preflight.CachedDrives.Where(d => d.IsNVMe))
-        {
-            var name = d.Name ?? string.Empty;
-            var fw = preflight.DriverInfo?.FirmwareVersions.TryGetValue(name, out var f) == true ? f : string.Empty;
-            nudges.Add(FirmwareUpdateNudgeService.Lookup(name, fw));
-        }
+        var nudges = FirmwareUpdateWorkflowService.BuildNudges(PreflightService.RunAll());
 
         Console.WriteLine();
         Console.WriteLine(FirmwareUpdateWorkflowService.BuildDisableInstructions(nudges));

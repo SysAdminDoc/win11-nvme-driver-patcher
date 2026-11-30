@@ -24,9 +24,11 @@ public static class FirmwareUpdateWorkflowService
     private const string MarkerFile = "firmware_update_pending.json";
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    public static string MarkerPath(AppConfig config)
+    public static string MarkerPath(AppConfig config) => MarkerPath(config.WorkingDir);
+
+    public static string MarkerPath(string? workingDir)
     {
-        var dir = string.IsNullOrWhiteSpace(config.WorkingDir) ? AppConfig.GetWorkingDir() : config.WorkingDir;
+        var dir = string.IsNullOrWhiteSpace(workingDir) ? AppConfig.GetWorkingDir() : workingDir;
         return Path.Combine(dir, MarkerFile);
     }
 
@@ -51,11 +53,13 @@ public static class FirmwareUpdateWorkflowService
         AtomicFile.WriteAllText(path, JsonSerializer.Serialize(state, JsonOptions));
     }
 
-    public static FirmwareUpdatePendingState? ReadMarker(AppConfig config)
+    public static FirmwareUpdatePendingState? ReadMarker(AppConfig config) => ReadMarker(config.WorkingDir);
+
+    public static FirmwareUpdatePendingState? ReadMarker(string? workingDir)
     {
         try
         {
-            var path = MarkerPath(config);
+            var path = MarkerPath(workingDir);
             if (!File.Exists(path)) return null;
             return JsonSerializer.Deserialize<FirmwareUpdatePendingState>(File.ReadAllText(path));
         }
@@ -108,6 +112,36 @@ public static class FirmwareUpdateWorkflowService
     {
         if (marker?.IncludeServerKey is bool server) config.IncludeServerKey = server;
         if (marker?.IncludeStandaloneFuture is bool future) config.IncludeStandaloneFuture = future;
+    }
+
+    /// <summary>The vendor firmware-update guide for every NVMe drive preflight found.</summary>
+    public static List<FirmwareUpdateNudge> BuildNudges(PreflightResult preflight)
+    {
+        var nudges = new List<FirmwareUpdateNudge>();
+        foreach (var drive in preflight.CachedDrives.Where(d => d.IsNVMe))
+        {
+            var name = drive.Name ?? string.Empty;
+            var firmware = preflight.DriverInfo?.FirmwareVersions.TryGetValue(name, out var f) == true ? f : string.Empty;
+            nudges.Add(FirmwareUpdateNudgeService.Lookup(name, firmware));
+        }
+        return nudges;
+    }
+
+    /// <summary>What the GUI says while native NVMe is off for a firmware update.</summary>
+    public static string DescribePending(FirmwareUpdatePendingState marker)
+    {
+        var since = DateTimeOffset.TryParse(
+            marker.DisabledAt,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.RoundtripKind,
+            out var at)
+            ? $" since {at.ToLocalTime():g}"
+            : string.Empty;
+        var profile = Enum.TryParse<PatchProfile>(marker.Profile, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed)
+            ? parsed.ToString()
+            : "current";
+        return $"Native NVMe has been off for a firmware update{since}. Update the drive, restart, then " +
+               $"re-enable it to put the {profile} profile back with the same options.";
     }
 
     /// <summary>

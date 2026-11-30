@@ -576,6 +576,57 @@
                                                 IsEnabled="{Binding ButtonsEnabled}"
                                                 Command="{Binding UpgradeSafeBootEntriesCommand}"/>
                                     </StackPanel>
+
+                                    <!-- Firmware-update roundtrip: vendor SSD tools often can't
+                                         see a drive on nvmedisk.sys, so the patch comes off for
+                                         the update and goes back on with the same settings. -->
+                                    <Border Margin="0,12,0,0"
+                                            Padding="13,11"
+                                            MaxWidth="720"
+                                            HorizontalAlignment="Left"
+                                            Background="{DynamicResource SurfaceInset}"
+                                            BorderBrush="{DynamicResource Border}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            AutomationProperties.Name="Firmware update"
+                                            Visibility="{Binding ShowFirmwareUpdatePanel, Converter={StaticResource BoolVis}}">
+                                        <StackPanel>
+                                            <TextBlock Text="Updating SSD firmware?"
+                                                       Foreground="{DynamicResource TextPrimary}"
+                                                       FontSize="{StaticResource FontSizeBody}"
+                                                       FontWeight="SemiBold"/>
+                                            <TextBlock Text="{Binding FirmwareUpdateText}"
+                                                       Margin="0,4,0,0"
+                                                       Foreground="{DynamicResource TextMuted}"
+                                                       FontSize="{StaticResource FontSizeMeta}"
+                                                       TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding FirmwareUpdateGuideText}"
+                                                       Margin="0,6,0,0"
+                                                       Foreground="{DynamicResource TextMuted}"
+                                                       FontSize="{StaticResource FontSizeMeta}"
+                                                       TextWrapping="Wrap"
+                                                       Visibility="{Binding HasFirmwareUpdateGuide, Converter={StaticResource BoolVis}}"/>
+                                            <StackPanel Margin="0,10,0,0" Orientation="Horizontal">
+                                                <Button Content="Turn Off for Update"
+                                                        MinWidth="160"
+                                                        Margin="0,0,8,0"
+                                                        Style="{StaticResource SecondaryButton}"
+                                                        AutomationProperties.Name="Turn native NVMe off for a firmware update"
+                                                        ToolTip="Remove the patch and remember its profile and options for re-enable."
+                                                        Visibility="{Binding ShowFirmwareDisableButton, Converter={StaticResource BoolVis}}"
+                                                        IsEnabled="{Binding ButtonsEnabled}"
+                                                        Command="{Binding DisableForFirmwareUpdateCommand}"/>
+                                                <Button Content="Re-enable After Update"
+                                                        MinWidth="176"
+                                                        Style="{StaticResource ActionButton}"
+                                                        AutomationProperties.Name="Re-enable native NVMe after the firmware update"
+                                                        ToolTip="Apply the patch again with the profile and options it had before the update."
+                                                        Visibility="{Binding FirmwareUpdatePending, Converter={StaticResource BoolVis}}"
+                                                        IsEnabled="{Binding ButtonsEnabled}"
+                                                        Command="{Binding ReEnableAfterFirmwareUpdateCommand}"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
 
                                 <Border Grid.Column="1"

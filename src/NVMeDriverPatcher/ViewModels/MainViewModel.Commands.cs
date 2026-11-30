@@ -23,6 +23,7 @@ public partial class MainViewModel
     [RelayCommand]
     private async Task ApplyPatch()
     {
+        _lastApplySucceeded = false;
         if (!TryAcquireInFlight(ref _applyInFlight))
         {
             // A prior Apply is still running. The UI button is normally disabled, but this
@@ -156,6 +157,7 @@ public partial class MainViewModel
                         DialogIcon.Error);
                     return;
                 }
+                _lastApplySucceeded = true;
                 ToastService.Show("NVMe Patch Applied", "All components applied. Restart required.", ToastType.Success, Config.EnableToasts);
                 UpdateOperationalHistory();
 
@@ -214,6 +216,7 @@ public partial class MainViewModel
     [RelayCommand]
     private async Task RemovePatch()
     {
+        _lastRemoveSucceeded = false;
         if (!TryAcquireInFlight(ref _removeInFlight))
         {
             Log("Remove Patch is already running. Waiting for the current run to finish.", "WARNING");
@@ -251,6 +254,7 @@ public partial class MainViewModel
 
             if (result.Success)
             {
+                _lastRemoveSucceeded = true;
                 // Close the watchdog window — no more post-patch monitoring makes sense
                 // after an explicit uninstall. Safe even if it was never armed.
                 var disarm = EventLogWatchdogService.Disarm(Config);
