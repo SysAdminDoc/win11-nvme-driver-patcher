@@ -52,7 +52,9 @@ jobs:
       - name: Release checks, publish and MSI
         id: build
         shell: pwsh
-        run: ./scripts/Build-CiRelease.ps1
+        # A signed run is a release, so stale build rules stop it. An unsigned test run only warns.
+        run: |
+          if ($env:SIGN -eq 'true') { ./scripts/Build-CiRelease.ps1 } else { ./scripts/Build-CiRelease.ps1 -AllowStaleRules }
 
       - name: Upload unsigned files
         id: upload-unsigned

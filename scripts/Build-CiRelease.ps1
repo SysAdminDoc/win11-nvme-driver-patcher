@@ -8,7 +8,10 @@
 [CmdletBinding()]
 param(
     [string]$Configuration = 'Release',
-    [string]$OutputDir
+    [string]$OutputDir,
+    # Unsigned test runs only: report stale build rules as a warning. Signed runs never pass this,
+    # so a release can't ship rules that have gone stale.
+    [switch]$AllowStaleRules
 )
 
 $ErrorActionPreference = 'Stop'
@@ -36,7 +39,11 @@ Write-Host "Building NVMe Driver Patcher $version"
 $global:LASTEXITCODE = 0
 & (Join-Path $PSScriptRoot 'Validate-BuildRulesFreshness.ps1') -RepoRoot $repoRoot `
     -FeatureIdsPath (Join-Path $repoRoot 'src\NVMeDriverPatcher.Core\feature_ids.json')
-if ($LASTEXITCODE -ne 0) { throw 'Bundled windows_build_rules.json is stale or about to go stale; refusing to build a release.' }
+if ($LASTEXITCODE -ne 0) {
+    if (-not $AllowStaleRules) { throw 'Bundled windows_build_rules.json is stale or about to go stale; refusing to build a release.' }
+    Write-Warning 'Bundled windows_build_rules.json is stale. Continuing only because this is an unsigned test build.'
+    $global:LASTEXITCODE = 0
+}
 
 Invoke-Checked $dotnetPath @(
     'restore', (Join-Path $repoRoot 'NVMeDriverPatcher.sln'),
