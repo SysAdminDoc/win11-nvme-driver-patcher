@@ -92,7 +92,7 @@ public sealed class AccessibilitySmokeTests
                 var toggles = FindControls<CheckBox>(wideAuditCard)
                     .Concat(FindControls<CheckBox>(Assert.IsType<Border>(window.FindName("SettingsProfileCard"))))
                     .ToList();
-                Assert.Equal(5, toggles.Count); // + the 156965516 opt-in under Full (#19)
+                Assert.Equal(6, toggles.Count); // + the 156965516 opt-in under Full (#19) and the update check
                 var clipped = toggles
                     .Select(toggle => (Label: toggle.Content as string, Arranged: toggle.ActualWidth, Natural: NaturalWidth(toggle)))
                     .Where(toggle => toggle.Natural > toggle.Arranged + 0.5)
@@ -195,6 +195,21 @@ public sealed class AccessibilitySmokeTests
                         origin.Y + button.ActualHeight <= settingsAboutCard.ActualHeight + 0.1,
                         $"{automationName} is clipped by its card.");
                 }
+
+                // The startup update check is the app's only automatic network call, so its Settings
+                // box must be bound to the setting and to the policy lock. Read-only on purpose:
+                // toggling it would queue a debounced save into the real data folder.
+                var updateCheckBox = Assert.Single(
+                    FindControls<CheckBox>(root),
+                    candidate => Equals(candidate.Content, "Check GitHub for new versions"));
+                Assert.Equal("CheckForUpdates",
+                    System.Windows.Data.BindingOperations.GetBinding(updateCheckBox, System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty)?.Path.Path);
+                Assert.Equal("CheckForUpdatesEditable",
+                    System.Windows.Data.BindingOperations.GetBinding(updateCheckBox, UIElement.IsEnabledProperty)?.Path.Path);
+                Assert.Equal("CheckForUpdatesToolTip",
+                    System.Windows.Data.BindingOperations.GetBinding(updateCheckBox, FrameworkElement.ToolTipProperty)?.Path.Path);
+                Assert.Equal(vm.CheckForUpdates, updateCheckBox.IsChecked);
+                Assert.Equal(vm.CheckForUpdatesEditable, updateCheckBox.IsEnabled);
             }
             finally
             {
