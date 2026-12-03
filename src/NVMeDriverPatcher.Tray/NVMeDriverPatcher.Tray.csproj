@@ -16,7 +16,6 @@
     <AssemblyName>NVMeDriverPatcher.Tray</AssemblyName>
     <RootNamespace>NVMeDriverPatcher.Tray</RootNamespace>
     <Company>SysAdminDoc</Company>
-    <Product>NVMe Driver Patcher Tray Agent</Product>
     <Description>Non-admin status agent — shows patch state + watchdog verdict from the system tray.</Description>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>

@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration for .github/workflows/release-signed.yml.
+  This copy is the source of truth: paste it into the SignPath project whenever it changes.
+  One signing request signs all nine release files, including the four executables inside the MSI,
+  so each release needs a single approval.
+  SignPath Foundation requires every signed file to carry the project's product name and the same
+  product version (Directory.Build.props sets both for every project).
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="NVMe Driver Patcher" product-version="${version}">
+      <include path="NVMeDriverPatcher.exe" />
+      <include path="NVMeDriverPatcher.Cli.exe" />
+      <include path="NVMeDriverPatcher.Tray.exe" />
+      <include path="NVMeDriverPatcher.Watchdog.exe" />
+      <include path="NVMeDriverPatcher-win-arm64.exe" />
+      <include path="NVMeDriverPatcher.Cli-win-arm64.exe" />
+      <include path="NVMeDriverPatcher.Tray-win-arm64.exe" />
+      <include path="NVMeDriverPatcher.Watchdog-win-arm64.exe" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+    <msi-file path="NVMeDriverPatcher-${version}.msi">
+      <pe-file-set product-name="NVMe Driver Patcher" product-version="${version}">
+        <include path="**/NVMeDriverPatcher.exe" />
+        <include path="**/NVMeDriverPatcher.Cli.exe" />
+        <include path="**/NVMeDriverPatcher.Tray.exe" />
+        <include path="**/NVMeDriverPatcher.Watchdog.exe" />
+        <for-each>
+          <authenticode-sign />
+        </for-each>
+      </pe-file-set>
+      <authenticode-sign />
+    </msi-file>
+  </zip-file>
+</artifact-configuration>

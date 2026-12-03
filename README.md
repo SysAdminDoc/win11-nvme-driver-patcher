@@ -88,7 +88,7 @@ The support bundle records which state your PC is in, and the update badge and t
 
 Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
-Signing for the Windows release files is being set up, so until the first signed release they're unsigned and the steps above still apply. After that, every signed file is built from this repository by GitHub Actions, and each release is approved by hand before it's signed.
+Signing for the Windows release files is being set up, so until the first signed release they're unsigned and the steps above still apply. After that, every signed file is built from this repository by GitHub Actions ([the release workflow](.github/workflows/release-signed.yml), with the signing rules in [packaging/signpath](packaging/signpath/release.xml)), and each release is approved by hand before it's signed.
 
 - Committers and reviewers: [SysAdminDoc](https://github.com/SysAdminDoc)
 - Approvers: [SysAdminDoc](https://github.com/SysAdminDoc)

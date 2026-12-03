@@ -15,7 +15,6 @@
     <AssemblyName>NVMeDriverPatcher.Watchdog</AssemblyName>
     <RootNamespace>NVMeDriverPatcher.Watchdog</RootNamespace>
     <Company>SysAdminDoc</Company>
-    <Product>NVMe Driver Patcher Realtime Watchdog</Product>
     <Description>Windows Service that subscribes to System event log and feeds the watchdog state in real time.</Description>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>

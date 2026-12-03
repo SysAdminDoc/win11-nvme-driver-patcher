@@ -13,6 +13,11 @@
     <FileVersion Condition="'$(FileVersion)' == ''">$(VersionPrefix).0</FileVersion>
     <InformationalVersion Condition="'$(InformationalVersion)' == ''">$(Version)</InformationalVersion>
     <Company Condition="'$(Company)' == ''">SysAdminDoc</Company>
+    <!-- SignPath Foundation signs a file only when its product name is the project's name and every
+         file in a build carries the same product version, so no project overrides these two and the
+         product version stays the plain release number (no "+commit" suffix; AppConfig already trims it). -->
+    <Product>NVMe Driver Patcher</Product>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <!-- Self-contained single-file output compresses to roughly half size (v4.6.1 GUI
          shipped at 183 MB uncompressed). Cost: one-time extraction on first launch.
          Only takes effect where PublishSingleFile=true; no impact on tests. -->

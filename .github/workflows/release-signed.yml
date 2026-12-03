@@ -1,0 +1,101 @@
+name: Signed release build
+
+# The one build workflow in this repo, started by hand at release time and never on push.
+# SignPath Foundation signs only files built on GitHub-hosted runners, so the release executables
+# and the MSI come from here. Checksums, the Intune/PowerShell/Chocolatey packages and the signed
+# update manifest are still made locally afterwards (scripts/Build-ReleaseArtifacts.ps1).
+# Signing waits until the SIGNPATH_* repository variables and the SIGNPATH_API_TOKEN secret exist;
+# before that, a run builds the same files unsigned.
+
+on:
+  workflow_dispatch:
+    inputs:
+      sign:
+        description: Send the build to SignPath for signing (each request still needs a manual approval there)
+        type: boolean
+        default: true
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: signed-release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    # GitHub-hosted only. SignPath rejects open source builds that ran on self-hosted runners.
+    runs-on: windows-latest
+    timeout-minutes: 300
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      SIGN: ${{ inputs.sign && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Install WiX 5.0.2
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          $wix = Join-Path $env:USERPROFILE '.dotnet/tools/wix.exe'
+          & $wix extension add -g WixToolset.UI.wixext/5.0.2
+          & $wix extension add -g WixToolset.Util.wixext/5.0.2
+
+      - name: Release checks, publish and MSI
+        id: build
+        shell: pwsh
+        run: ./scripts/Build-CiRelease.ps1
+
+      - name: Upload unsigned files
+        id: upload-unsigned
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files-unsigned
+          path: ${{ steps.build.outputs.dir }}
+          if-no-files-found: error
+
+      - name: Sign with SignPath (waits for manual approval)
+        if: env.SIGN == 'true'
+        uses: SignPath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          parameters: |
+            version: ${{ toJSON(steps.build.outputs.version) }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 14400
+          output-artifact-directory: signed
+
+      - name: Check signatures
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem -LiteralPath signed -File -Recurse | Where-Object Extension -in '.exe', '.msi')
+          if ($files.Count -ne 9) { throw "Expected 9 signed files, found $($files.Count)" }
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $f.FullName
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') {
+              throw "$($f.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
+            }
+            Write-Host "$($f.Name): signed by $($sig.SignerCertificate.Subject)"
+          }
+
+      - name: Upload signed files
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files-signed
+          path: signed
+          if-no-files-found: error
