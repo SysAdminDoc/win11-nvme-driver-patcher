@@ -68,7 +68,7 @@ Download [`NVMe_Driver_Patcher.ps1`](https://github.com/SysAdminDoc/win11-nvme-d
 
 ### If Windows blocks it
 
-The release files aren't code-signed. The first time you run one, SmartScreen may say "Windows
+The release files aren't code-signed yet (see the [code signing policy](#code-signing-policy)). The first time you run one, SmartScreen may say "Windows
 protected your PC". Click **More info**, then **Run anyway**.
 
 Smart App Control is stricter. When it's on, Windows blocks unsigned apps it has no reputation
@@ -83,6 +83,17 @@ Control settings:
 
 The support bundle records which state your PC is in, and the update badge and the CLI's
 `update-check` warn when it's on and a new version is out.
+
+### Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+Signing for the Windows release files is being set up, so until the first signed release they're unsigned and the steps above still apply. After that, every signed file is built from this repository by GitHub Actions, and each release is approved by hand before it's signed.
+
+- Committers and reviewers: [SysAdminDoc](https://github.com/SysAdminDoc)
+- Approvers: [SysAdminDoc](https://github.com/SysAdminDoc)
+
+**Privacy.** When it starts, NVMe Driver Patcher asks GitHub whether a newer release is out. It downloads Microsoft's DiskSpd only when you run a benchmark, and ViVeTool only if the built-in method fails while it applies the patch. Compatibility reports are off unless you turn them on, and then they go only to the address you give it. Nothing else is sent anywhere.
 
 ### Verify the download (recommended)
 

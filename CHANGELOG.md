@@ -191,6 +191,7 @@ All notable changes to win11-nvme-driver-patcher will be documented in this file
 - Removed leftovers of the old window layout that nothing used anymore: an unused tab control style, a hidden maximize button and its handlers (the standard title bar buttons do that job), a collapsed panel splitter and the grid rows and columns that existed for it, a settings toggle command with no button, and two converters nothing bound.
 
 ### Docs
+- The README has a code signing policy section. Windows release signing through SignPath Foundation is being set up, and until the first signed release the files stay unsigned.
 - Registry backup and removal-residue tests run against fixture trees instead of the live machine. The recovery gate tests use a temp folder, and a crashed run no longer leaves protected test keys behind. The override ownership checks cover the unpatched, empty-key and patched states on fixtures too, so they take the same branches whether or not the test PC is patched. One clearly named smoke test still reads the real key, and its blocking check now counts an unreadable key the way the app does.
 - Two test runs at the same time no longer delete each other's SafeBoot registry fixtures. The tool launch tests also flag tool names without `.exe` and launch targets held in variables, and the first-run note test passes on a CRLF checkout. The scheduler test that reads real folder permissions also holds when the suite runs as SYSTEM.
 - README counts 28 preflight checks, the number PreflightService defines. It said 27.
