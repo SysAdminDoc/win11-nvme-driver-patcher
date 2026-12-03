@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace NVMeDriverPatcher.Tests;
 
 // Validates the bundled safety-data JSON (windows_build_rules.json, feature_ids.json, compat.json) and the
-// telemetry payload contract against their packaged JSON Schemas. Uses a small built-in
+// local compat report against their packaged JSON Schemas. Uses a small built-in
 // validator (no external dependency, matching the repo's hand-rolled schema-check style) that
 // supports the subset of JSON Schema the schemas use: type, required, properties, items, enum,
 // additionalProperties:false, and minimum/maximum.
@@ -38,28 +38,36 @@ public sealed class SafetyDataSchemaTests
     }
 
     [Fact]
-    public void TelemetryPayloadSample_ConformsToSchema()
+    public void CompatReport_AsSerialized_ConformsToSchema()
     {
-        // A representative client payload (matches CompatReport's camelCase contract).
-        const string sample = """
+        // The report exactly as CompatReportService writes it, every field populated.
+        var report = new NVMeDriverPatcher.Services.CompatReport
         {
-          "schemaVersion": 1,
-          "submittedAt": "2026-06-14T00:00:00.0000000Z",
-          "anonId": "00000000-0000-0000-0000-000000000000",
-          "appVersion": "5.0.0",
-          "osBuild": "26100.3775",
-          "cpu": "Intel64 Family 6 Model 154, GenuineIntel",
-          "controllers": [ { "model": "WD_BLACK SN850X", "firmware": "620331WD", "migrated": true } ],
-          "profile": "Safe",
-          "verification": "Confirmed",
-          "watchdog": "Healthy",
-          "watchdogEvents": 0,
-          "reliabilityDelta": null,
-          "benchmarkDeltaPercent": 23.5
-        }
-        """;
-        var errors = MiniJsonSchema.Validate(sample, SchemaFile("telemetry_payload.schema.json"));
+            OsBuild = "26100.3775",
+            Cpu = "Intel64 Family 6 Model 154, GenuineIntel",
+            Controllers = { new() { Model = "WD_BLACK SN850X", Firmware = "620331WD", Migrated = true } },
+            Profile = "Safe",
+            Verification = "Confirmed",
+            Watchdog = "Healthy",
+            WatchdogEvents = 0,
+            ReliabilityDelta = 0.5,
+            BenchmarkDeltaPercent = 23.5
+        };
+        var errors = MiniJsonSchema.Validate(
+            NVMeDriverPatcher.Services.CompatReportService.Serialize(report),
+            SchemaFile("compat_report.schema.json"));
         Assert.True(errors.Count == 0, string.Join("\n", errors));
+    }
+
+    [Fact]
+    public void CompatReport_WithAnInstallId_Fails()
+    {
+        // An install ID must never come back into the report.
+        const string bad = """
+        { "schemaVersion": 2, "anonId": "00000000-0000-0000-0000-000000000000", "controllers": [] }
+        """;
+        var errors = MiniJsonSchema.Validate(bad, SchemaFile("compat_report.schema.json"));
+        Assert.NotEmpty(errors);
     }
 
     // --- Negative cases: intentionally malformed fixtures must fail validation ---
@@ -103,12 +111,12 @@ public sealed class SafetyDataSchemaTests
     }
 
     [Fact]
-    public void Telemetry_WrongType_Fails()
+    public void CompatReport_WrongType_Fails()
     {
         const string bad = """
-        { "schemaVersion": 1, "anonId": "id", "controllers": [ { "model": "m", "firmware": "f", "migrated": "yes" } ] }
+        { "schemaVersion": 2, "controllers": [ { "model": "m", "firmware": "f", "migrated": "yes" } ] }
         """;
-        var errors = MiniJsonSchema.Validate(bad, SchemaFile("telemetry_payload.schema.json"));
+        var errors = MiniJsonSchema.Validate(bad, SchemaFile("compat_report.schema.json"));
         Assert.NotEmpty(errors);
     }
 

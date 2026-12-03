@@ -22,7 +22,7 @@ Available topics:
   firmware         Controller/firmware compatibility hints.
   gpo              Group Policy / ADMX deployment for fleets.
   portable         Portable-mode deployment.
-  telemetry        The opt-in compat telemetry payload.
+  privacy          What goes online (the update check) and the local compat report.
   featureflags     The native Feature flags page for Experimental-channel Insiders.
   driverworkaround Custom INF / TESTSIGNING native NVMe workarounds.
   uninstall        Removing the app cleanly.
@@ -163,8 +163,9 @@ inspect the active DB; `compat-checksum` flags when a local copy differs from sh
 packaging/admx/NVMeDriverPatcher.admx + en-US/*.adml provide Group Policy templates.
 Copy the ADMX to C:\Windows\PolicyDefinitions\ (the ADML to the en-US\ subfolder).
 Policies land under HKLM\SOFTWARE\Policies\SysAdminDoc\NVMeDriverPatcher and override
-shared config.json. Six policies: PatchProfile, IncludeServerKey, SkipWarnings,
-WatchdogAutoRevert, WatchdogWindowHours, CompatTelemetryEnabled.
+shared config.json. Nine policies: PatchProfile, IncludeServerKey, IncludeStandaloneFuture,
+SkipWarnings, WatchdogAutoRevert, WatchdogWindowHours, CheckForUpdates,
+PersistenceGuardEnabled, PersistenceGuardMaxReapplies.
 ",
         ["portable"] = @"
 Create portable.flag beside the exe (or run `portable-enable`) and the working dir
@@ -173,13 +174,17 @@ mutation/recovery state always remains in the protected ProgramData State direct
 portable folder cannot replace an elevated rollback baseline. `portable-disable` removes the flag.
 `register-tasks` refuses a portable copy, because its tasks run the CLI as SYSTEM.
 ",
-        ["telemetry"] = @"
-Opt-in. Build with `telemetry`; submit with `telemetry --endpoint=<https url>`. No
-serials, machine names, drive letters, or user names are sent. Payload:
-anonId (per-install GUID), appVersion, osBuild, CPU vendor/family, controllers
-(model, firmware, migrated), profile, verification outcome, watchdog counts,
-reliability delta, benchmark delta. Server-side reference receiver lives in
-packaging/telemetry-receiver/ (Cloudflare Worker).
+        ["privacy"] = @"
+The app collects nothing about you or this PC and never assigns it an ID. It goes online only for:
+- The update check: when the GUI opens it asks GitHub's public releases API for the newest
+  version. The request carries the app version and nothing else. Turn it off in Settings,
+  with the CheckForUpdates Group Policy, or install with `msiexec /i <msi> DISABLEUPDATECHECK=1`.
+  The CLI never checks on its own. `update-check` runs only when you type it.
+- Downloads you start: DiskSpd for a benchmark, ViVeTool when the built-in apply method fails.
+`compat-report` saves compat_report.json (appVersion, osBuild, CPU vendor/family, controllers
+with model, firmware and migrated, profile, verification outcome, watchdog counts, reliability
+delta, benchmark delta) to the data folder. It is never uploaded. Attach it to a GitHub issue
+if you want to share it.
 ",
         ["featureflags"] = @"
 Starting with Insider build 26300.8155, Windows 11 has a built-in 'Feature flags' page

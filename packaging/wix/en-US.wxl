@@ -12,4 +12,10 @@
   <String Id="ProductRecovery" Value="Generates a WinRE recovery kit after patching; copy it to USB before rebooting. Remove the patch from Windows Recovery if the system will not boot." />
   <String Id="WatchdogServiceDescription" Value="Subscribes to the System event log and feeds the NVMe Driver Patcher watchdog state in real time. Runs as NT AUTHORITY\LocalService." />
   <String Id="DowngradeError" Value="A newer version of NVMe Driver Patcher is already installed." />
+  <String Id="PrivacyDlgTitle" Value="{\WixUI_Font_Title}Privacy" />
+  <String Id="PrivacyDlgDescription" Value="What NVMe Driver Patcher sends, and how to turn it off." />
+  <String Id="PrivacyDlgNoTracking" Value="NVMe Driver Patcher doesn't collect or send anything about you or this PC. It never gives this PC an ID either." />
+  <String Id="PrivacyDlgUpdateCheck" Value="The one thing it does online on its own: when its window opens, it asks GitHub for the newest version so it can show a badge when an update is out. That request carries only the app version. Downloads like DiskSpd for a benchmark happen only when you start them." />
+  <String Id="PrivacyDlgLaterInSettings" Value="Leave it on and you can still turn it off later in Settings. Ticking the box turns it off for every user on this PC." />
+  <String Id="PrivacyDlgDisableUpdateCheck" Value="Don't check GitHub for new versions" />
 </WixLocalization>

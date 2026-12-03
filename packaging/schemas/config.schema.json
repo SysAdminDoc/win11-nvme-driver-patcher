@@ -36,9 +36,10 @@
       "type": "boolean",
       "default": false
     },
-    "CompatTelemetryEnabled": {
+    "CheckForUpdates": {
       "type": "boolean",
-      "default": true
+      "default": true,
+      "description": "Ask GitHub for the newest release when the GUI starts. The request carries only the app version. The CheckForUpdates policy value (Group Policy, or the MSI's DISABLEUPDATECHECK=1) overrides it."
     },
     "PersistenceGuardEnabled": {
       "type": "boolean",

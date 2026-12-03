@@ -94,12 +94,12 @@
       </elements>
     </policy>
 
-    <policy name="CompatTelemetryEnabled"
+    <policy name="CheckForUpdates"
             class="Machine"
-            displayName="$(string.POL_CompatTelemetry)"
-            explainText="$(string.POL_CompatTelemetry_Explain)"
+            displayName="$(string.POL_CheckForUpdates)"
+            explainText="$(string.POL_CheckForUpdates_Explain)"
             key="SOFTWARE\Policies\SysAdminDoc\NVMeDriverPatcher"
-            valueName="CompatTelemetryEnabled">
+            valueName="CheckForUpdates">
       <parentCategory ref="NVMeDriverPatcher" />
       <supportedOn ref="SUPPORTED_Win11_22000" />
       <enabledValue><decimal value="1" /></enabledValue>

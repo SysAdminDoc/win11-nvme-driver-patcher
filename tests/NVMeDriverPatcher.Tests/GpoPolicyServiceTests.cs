@@ -106,14 +106,14 @@ public sealed class GpoPolicyServiceTests
             PatchProfile = PatchProfile.Safe,
             IncludeServerKey = false,
             SkipWarnings = false,
-            CompatTelemetryEnabled = true,
+            CheckForUpdates = true,
         };
         var overlay = new PolicyOverlay
         {
             PatchProfile = PatchProfile.Full,
             IncludeServerKey = true,
             SkipWarnings = true,
-            CompatTelemetryEnabled = false,
+            CheckForUpdates = false,
         };
 
         GpoPolicyService.ApplyTo(config, overlay);
@@ -121,7 +121,7 @@ public sealed class GpoPolicyServiceTests
         Assert.Equal(PatchProfile.Full, config.PatchProfile);
         Assert.True(config.IncludeServerKey);
         Assert.True(config.SkipWarnings);
-        Assert.False(config.CompatTelemetryEnabled);
+        Assert.False(config.CheckForUpdates);
     }
 
     [Fact]
@@ -132,7 +132,7 @@ public sealed class GpoPolicyServiceTests
             PatchProfile = PatchProfile.Full,
             IncludeServerKey = true,
             SkipWarnings = true,
-            CompatTelemetryEnabled = false,
+            CheckForUpdates = false,
         };
 
         GpoPolicyService.ApplyTo(config, new PolicyOverlay());
@@ -140,7 +140,7 @@ public sealed class GpoPolicyServiceTests
         Assert.Equal(PatchProfile.Full, config.PatchProfile);
         Assert.True(config.IncludeServerKey);
         Assert.True(config.SkipWarnings);
-        Assert.False(config.CompatTelemetryEnabled);
+        Assert.False(config.CheckForUpdates);
     }
 
     [Fact]

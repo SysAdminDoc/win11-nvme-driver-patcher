@@ -16,7 +16,7 @@ public sealed class DocsServiceTests
     [InlineData("firmware")]
     [InlineData("gpo")]
     [InlineData("portable")]
-    [InlineData("telemetry")]
+    [InlineData("privacy")]
     [InlineData("featureflags")]
     [InlineData("uninstall")]
     public void EveryDocumentedTopic_HasContent(string topic)

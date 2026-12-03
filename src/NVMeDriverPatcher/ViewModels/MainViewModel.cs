@@ -109,6 +109,7 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private bool _autoSaveLog;
     [ObservableProperty] private bool _enableToasts;
     [ObservableProperty] private bool _writeEventLog;
+    [ObservableProperty] private bool _checkForUpdates;
     [ObservableProperty] private string _restartDelayText = "30";
     [ObservableProperty] private bool _isSafeModeSelected = true;
     [ObservableProperty] private bool _isFullModeSelected;
@@ -190,6 +191,7 @@ public partial class MainViewModel : ObservableObject
             AutoSaveLog = Config.AutoSaveLog;
             EnableToasts = Config.EnableToasts;
             WriteEventLog = Config.WriteEventLog;
+            CheckForUpdates = Config.CheckForUpdates;
             RestartDelayText = Config.RestartDelay.ToString();
             IsSafeModeSelected = Config.PatchProfile == PatchProfile.Safe;
             IsFullModeSelected = Config.PatchProfile == PatchProfile.Full;
@@ -540,16 +542,12 @@ public partial class MainViewModel : ObservableObject
             UpdateOverviewSummary(patchState);
             UpdateOperationalHistory();
 
-            // Update badge. PreflightService now runs the update check fire-and-forget so it
-            // doesn't hold up the first render; pick up a synchronous result if it already
-            // finished, otherwise schedule a late refresh.
-            if (_preflight.UpdateAvailable is not null)
+            // Update badge, fire-and-forget so a slow network never holds up the first render.
+            // Only when CheckForUpdates is on (Settings, Group Policy, or the MSI option).
+            // UpdateService.Check caches its answer, so a preflight refresh doesn't ask again.
+            if (Config.CheckForUpdates)
             {
-                ApplyUpdateBadge(_preflight.UpdateAvailable);
-            }
-            else if (_preflight.UpdateCheckTask is { } updateTask)
-            {
-                ObserveLateUpdateCheck(updateTask);
+                ObserveLateUpdateCheck(Task.Run<UpdateInfo?>(UpdateService.Check));
             }
 
             // Post-reboot check
@@ -704,10 +702,9 @@ public partial class MainViewModel : ObservableObject
         if (sacNote is not null) Log(sacNote, "WARNING");
     }
 
-    // Called when preflight kicked off the update check but it hadn't replied by the time
-    // the first render happened. When the check completes, marshal back to the UI thread and
-    // raise the badge; otherwise stay quiet (user is still free to click "Check for updates"
-    // from the menu). The underlying HttpClient already enforces its own request timeout.
+    // Waits on the background update check. When it replies with a newer release, marshal back
+    // to the UI thread and raise the badge; otherwise stay quiet. The underlying HttpClient
+    // already enforces its own request timeout.
     private void ObserveLateUpdateCheck(Task<UpdateInfo?> updateTask)
     {
         _ = updateTask.ContinueWith(async completed =>

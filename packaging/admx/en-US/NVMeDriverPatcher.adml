@@ -38,8 +38,8 @@ Not configured = user choice, defaulting to Safe.</string>
       <string id="POL_WatchdogWindowHours">Watchdog observation window (hours)</string>
       <string id="POL_WatchdogWindowHours_Explain">Number of hours after a patch apply during which the watchdog will track storage-stack events. Valid range: 1–168 (1 hour to 7 days). Default is 48.</string>
 
-      <string id="POL_CompatTelemetry">Enable opt-in compatibility telemetry</string>
-      <string id="POL_CompatTelemetry_Explain">Allows the tool to submit anonymized compatibility data (controller model, firmware version, OS build, verification outcome, watchdog counts) to the configured endpoint. No serials, machine names, drive letters, or user names are included.</string>
+      <string id="POL_CheckForUpdates">Check GitHub for new versions at startup</string>
+      <string id="POL_CheckForUpdates_Explain">When enabled or not configured, the app asks GitHub's public releases API for the newest version when its window opens and shows a badge if one is out. The request carries only the app version. When disabled, the app never makes that request and the Settings toggle is locked off. The MSI option DISABLEUPDATECHECK=1 writes the same value. The command-line update-check command still runs when someone types it.</string>
     </stringTable>
   </resources>
 </policyDefinitionResources>

@@ -93,7 +93,7 @@ Signing for the Windows release files is being set up, so until the first signed
 - Committers and reviewers: [SysAdminDoc](https://github.com/SysAdminDoc)
 - Approvers: [SysAdminDoc](https://github.com/SysAdminDoc)
 
-**Privacy.** When it starts, NVMe Driver Patcher asks GitHub whether a newer release is out. It downloads Microsoft's DiskSpd only when you run a benchmark, and ViVeTool only if the built-in method fails while it applies the patch. Compatibility reports are off unless you turn them on, and then they go only to the address you give it. Nothing else is sent anywhere.
+**Privacy.** NVMe Driver Patcher doesn't collect telemetry or analytics, and it never gives your PC an ID. When its window opens, it asks GitHub whether a newer release is out so it can show an update badge, and that request carries only the app version. You can turn that off in Settings, with the `CheckForUpdates` Group Policy, or with the box on the installer's privacy page (`DISABLEUPDATECHECK=1` for a silent install). The command-line tool never checks on its own. The app downloads Microsoft's DiskSpd only when you run a benchmark, and ViVeTool only if the built-in method fails while it applies the patch. Compatibility reports stay on your PC as a file you can attach to an issue yourself. Nothing else is sent anywhere.
 
 ### Verify the download (recommended)
 
@@ -238,9 +238,9 @@ Some builds ship the two GUID Safe Boot keys themselves. On 24H2 26100.9550 and 
 - **Dry-run preview** (`--dry-run` / "Preview Changes"): prints every registry write the patch would perform, without touching the registry.
 - **ETW storage trace** (`etw`): wraps `wpr.exe` for 60-second pre/post captures; ETL files land in `%ProgramData%\NVMePatcher\etl\`. Post-patch captures add Microsoft's `Microsoft-Windows-NvmeDisk` provider (`{9799276c-fb04-47e8-845e-36946045c218}`) when `nvmedisk.sys` is bound, and support bundles record whether WPR reported that provider as active.
 - **Controller-complete WinPE recovery USB builder** (`winpe`): detects the Windows ADK + WinPE add-on, inventories every present hardware-backed storage controller, exports each bound OEM package once, injects signed packages into `boot.wim`, and retains the same INFs for manual `drvload`. The published tree/ISO includes a verified Recovery Kit, controller coverage report, custom `startnet.cmd`, and final SHA-256 inventory. `winpe-freshness` verifies that media and reports stale when the app, Recovery Kit, rollback script, WinRE image, or controller INF/version has changed.
-- **Opt-in compatibility telemetry**: build an anonymized `{controller, firmware, OS build, profile, verification, watchdog, reliability delta}` JSON and optionally `POST` it to a user-configured HTTPS endpoint. No serials, machine names, drive letters, or user names.
+- **Local compatibility report** (`compat-report`): saves `{controller, firmware, OS build, profile, verification, watchdog, reliability delta}` as JSON in the data folder so you can attach it to an issue. It's never uploaded, and it carries no serials, machine names, drive letters, user names or install IDs.
 - **Driver Verifier harness** (`verifier-on` / `-off` / `-status`): dev/tester-mode wrapper around `verifier.exe` for kernel-level stress checks on the NVMe stack.
-- **GPO / ADMX templates** (`packaging/admx/`): pin Safe/Full profile, IncludeServerKey, IncludeStandaloneFuture, SkipWarnings, watchdog behavior, and telemetry across a fleet via `HKLM\SOFTWARE\Policies\SysAdminDoc\NVMeDriverPatcher`. Policy overrides local config.
+- **GPO / ADMX templates** (`packaging/admx/`): pin Safe/Full profile, IncludeServerKey, IncludeStandaloneFuture, SkipWarnings, watchdog behavior, the persistence guard and the startup update check across a fleet via `HKLM\SOFTWARE\Policies\SysAdminDoc\NVMeDriverPatcher`. Policy overrides local config.
 - **Intune source bundle** (`NVMeDriverPatcher.Intune-<version>.zip`): release builds package the MSI, the Win32 detection script and the Check/Remediate remediation pair with a versioned, per-file SHA-256 manifest before upload or `.intunewin` wrapping.
 - **Non-admin status tray agent** (`NVMeDriverPatcher.Tray`): separate exe, no UAC. Shows patch state + watchdog verdict from the system tray; right-click → "Open Main App (elevated)" for the admin GUI.
 - **Rotating logs**: `crash.log`, `activity.log`, `watchdog.log`, `diagnostics.log` rotate at 5MB each with 5 generations retained.
@@ -318,7 +318,7 @@ NVMeDriverPatcher.Cli compare-benchmarks --threshold=15    # Latest (or --curren
 
 # Fleet & Admin
 NVMeDriverPatcher.Cli update-check                         # Newer/current vs typed network/API failure
-NVMeDriverPatcher.Cli telemetry --endpoint=<url>           # Submit anonymized compat report
+NVMeDriverPatcher.Cli compat-report                        # Save a local compat report to attach to an issue
 NVMeDriverPatcher.Cli dashboard                            # Generate HTML dashboard
 NVMeDriverPatcher.Cli winpe --output=E:\                   # WinPE recovery USB
 NVMeDriverPatcher.Cli config-export --export=<path>        # Export config bundle

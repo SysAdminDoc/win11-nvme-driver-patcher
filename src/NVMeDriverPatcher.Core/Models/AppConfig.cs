@@ -187,7 +187,10 @@ public class AppConfig
     // store corruption while it's set (#19).
     public bool IncludeStandaloneFuture { get; set; }
     public bool SkipWarnings { get; set; }
-    public bool CompatTelemetryEnabled { get; set; } = true;
+    // The GUI asks GitHub's public releases API for the newest version at startup. The request
+    // carries only the app version in its User-Agent. Users turn it off in Settings; the MSI's
+    // DISABLEUPDATECHECK=1 and Group Policy set the CheckForUpdates policy value instead.
+    public bool CheckForUpdates { get; set; } = true;
 
     // Persistence guard (issue #15). OFF by default: it re-arms a boot-critical driver without a
     // human present, so it must be an explicit choice. See PersistenceGuardService.

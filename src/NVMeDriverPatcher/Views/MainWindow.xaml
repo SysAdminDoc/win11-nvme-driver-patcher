@@ -1759,6 +1759,12 @@
                                                                   Style="{StaticResource DarkCheckBox}"
                                                                   ToolTip="Also record patch actions in the Windows Application event log."
                                                                   IsChecked="{Binding WriteEventLog}"/>
+                                                        <CheckBox Content="Check GitHub for new versions"
+                                                                  Style="{StaticResource DarkCheckBox}"
+                                                                  ToolTip="{Binding CheckForUpdatesToolTip}"
+                                                                  ToolTipService.ShowOnDisabled="True"
+                                                                  IsEnabled="{Binding CheckForUpdatesEditable}"
+                                                                  IsChecked="{Binding CheckForUpdates}"/>
                                                     </StackPanel>
 
                                                     <Grid Margin="0,10,0,0">

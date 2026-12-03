@@ -27,15 +27,9 @@ public class PreflightResult
     public Dictionary<string, NVMeHealthInfo> CachedHealth { get; set; } = [];
     public StorageMigrationResult? CachedMigration { get; set; }
     public OsRecoveryEvidence? OsRecoveryEvidence { get; set; }
+    // Set by the GUI once its own update check replies. Preflight never goes online: the CLI and
+    // every other caller run it too, and the update check is the GUI's, behind CheckForUpdates.
     public UpdateInfo? UpdateAvailable { get; set; }
-
-    /// <summary>
-    /// Background task resolving the GitHub update-check. Non-null when the check was kicked
-    /// off during preflight; callers can `await` it (usually with a short timeout) to pull in
-    /// a late-arriving result without having blocked the preflight render for it. See
-    /// <see cref="PreflightService.RunAll"/>.
-    /// </summary>
-    public Task<UpdateInfo?>? UpdateCheckTask { get; set; }
 }
 
 public static class PreflightService
@@ -439,19 +433,6 @@ public static class PreflightService
         // Health and migration data — only meaningful when there are NVMe drives present.
         try { result.CachedHealth = DriveService.GetNVMeHealthData() ?? []; } catch { }
         try { result.CachedMigration = DriveService.GetStorageDiskMigration(); } catch { }
-
-        // Update check — previously we waited up to 3 seconds for GitHub to reply so the badge
-        // could render on the first preflight pass. On slow networks that's 3 seconds of
-        // user-visible dead time before the rest of the UI wakes up. Kick it off here but
-        // don't block: the viewmodel stashes the Task on `UpdateCheckTask`, and a small async
-        // helper awaits it (with its own timeout) on a background continuation, firing a UI
-        // refresh only if a result arrives. UpdateService.Check is already cached and short-
-        // circuits repeat callers so kicking the task off multiple times is cheap.
-        try
-        {
-            result.UpdateCheckTask = Task.Run<UpdateInfo?>(UpdateService.Check);
-        }
-        catch { }
 
         result.Checks = checks;
         return result;

@@ -145,6 +145,29 @@ public sealed class InstallerContentTests
     }
 
     [Fact]
+    public void Msi_UpdateCheckOptOut_WritesThePolicyValueTheAppReads()
+    {
+        var wxs = Read("packaging", "wix", "NVMeDriverPatcher.wxs");
+        var component = Regex.Match(
+            wxs,
+            @"<Component Id=""UpdateCheckPolicyOff""[^>]*>(?<body>.*?)</Component>",
+            RegexOptions.Singleline);
+        Assert.True(component.Success, "The MSI has no component for the update-check opt-out.");
+        Assert.Contains(@"Condition='DISABLEUPDATECHECK = ""1""'", component.Value);
+        var body = component.Groups["body"].Value;
+        Assert.Contains(@"Root=""HKLM""", body);
+        Assert.Contains($@"Key=""{GpoPolicyService.PolicySubKey}""", body, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(@"Name=""CheckForUpdates""", body);
+        Assert.Contains(@"Value=""0""", body);
+        Assert.Contains(@"<ComponentGroupRef Id=""UpdateCheckPolicy"" />", wxs);
+
+        // The privacy page carries the opt-out box and shows before the license page.
+        Assert.Matches(@"<Control Id=""DisableUpdateCheck"" Type=""CheckBox""[^>]*Property=""DISABLEUPDATECHECK""", wxs);
+        Assert.Contains(@"<Show Dialog=""PrivacyDlg"" Before=""WelcomeEulaDlg"" Condition=""NOT Installed"" />", wxs);
+        Assert.Contains(@"<Property Id=""DISABLEUPDATECHECK"" Secure=""yes"" />", wxs);
+    }
+
+    [Fact]
     public void WatchdogPackagingSmoke_ProvesLiveServiceContract()
     {
         var script = Read("scripts", "Test-WatchdogService.ps1");

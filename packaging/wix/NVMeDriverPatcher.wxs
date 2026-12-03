@@ -31,6 +31,7 @@
       <ComponentGroupRef Id="Shortcuts" />
       <ComponentGroupRef Id="EventLogSource" />
       <ComponentGroupRef Id="SharedDataFolder" />
+      <ComponentGroupRef Id="UpdateCheckPolicy" />
     </Feature>
 
     <Feature Id="TrayAgent" Title="Status Tray Agent" Level="1">
@@ -72,8 +73,55 @@
       Condition='NOT INSTALLFOLDER OR (INSTALLFOLDER ~&lt;&lt; ProgramFiles64Folder AND NOT (INSTALLFOLDER ~= ProgramFiles64Folder) AND NOT (INSTALLFOLDER &gt;&lt; "\.") AND NOT (INSTALLFOLDER &gt;&lt; "/"))'
       Message="NVMe Driver Patcher installs only under Program Files. A folder elsewhere can usually be renamed by a standard user, who could then swap in their own copy of programs that run with administrator rights. Leave INSTALLFOLDER unset, or point it at a folder inside Program Files." />
 
+    <!--
+      Privacy page, shown before the license page on a first install. SignPath Foundation's signing
+      terms ask installers to show what the app sends and offer a way to turn it off. The only thing
+      the app does online on its own is the startup update check (no telemetry, no install ID), so
+      the page explains that and offers DISABLEUPDATECHECK, which writes the CheckForUpdates policy
+      value the ADMX template also sets. Silent installs pass DISABLEUPDATECHECK=1. An earlier
+      install's choice is read back so an upgrade keeps it (MajorUpgrade removes the old product
+      first, which takes its value with it).
+    -->
+    <Property Id="DISABLEUPDATECHECK" Secure="yes" />
+    <Property Id="PREVIOUSUPDATECHECKPOLICY">
+      <RegistrySearch Id="PreviousUpdateCheckPolicy"
+                      Root="HKLM"
+                      Key="SOFTWARE\Policies\SysAdminDoc\NVMeDriverPatcher"
+                      Name="CheckForUpdates"
+                      Type="raw"
+                      Bitness="always64" />
+    </Property>
+    <SetProperty Id="DISABLEUPDATECHECK"
+                 Value="1"
+                 After="AppSearch"
+                 Sequence="first"
+                 Condition='PREVIOUSUPDATECHECKPOLICY = "#0" AND NOT DISABLEUPDATECHECK' />
+
     <UI>
       <ui:WixUI Id="WixUI_Minimal" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui" />
+
+      <Dialog Id="PrivacyDlg" Width="370" Height="270" Title="!(loc.WelcomeEulaDlg_Title)">
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.VerifyReadyDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="300" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.PrivacyDlgTitle)" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="330" Height="15" Transparent="yes" NoPrefix="yes" Text="!(loc.PrivacyDlgDescription)" />
+        <Control Id="NoTracking" Type="Text" X="25" Y="56" Width="320" Height="22" NoPrefix="yes" Text="!(loc.PrivacyDlgNoTracking)" />
+        <Control Id="UpdateCheck" Type="Text" X="25" Y="84" Width="320" Height="56" NoPrefix="yes" Text="!(loc.PrivacyDlgUpdateCheck)" />
+        <Control Id="LaterInSettings" Type="Text" X="25" Y="146" Width="320" Height="22" NoPrefix="yes" Text="!(loc.PrivacyDlgLaterInSettings)" />
+        <Control Id="DisableUpdateCheck" Type="CheckBox" X="25" Y="180" Width="320" Height="18" CheckBoxValue="1" Property="DISABLEUPDATECHECK" Text="!(loc.PrivacyDlgDisableUpdateCheck)" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Disabled="yes" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <InstallUISequence>
+        <Show Dialog="PrivacyDlg" Before="WelcomeEulaDlg" Condition="NOT Installed" />
+      </InstallUISequence>
     </UI>
     <!-- Issue #12: WixUI_Minimal shows a license page. Point it at our real product license/info
          RTF (product purpose, risk, recovery, MIT license) instead of WiX's default sample text. -->
@@ -273,6 +321,22 @@
         <File Id="AdmlFile"
               Source="$(var.ProjectRoot)\packaging\admx\en-US\NVMeDriverPatcher.adml"
               KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <!--
+      Written only when DISABLEUPDATECHECK=1 (the privacy page's box, or the command line). It's the
+      value GpoPolicyService reads, so the app skips the startup update check and locks its Settings
+      toggle off. Uninstall removes it.
+    -->
+    <ComponentGroup Id="UpdateCheckPolicy" Directory="INSTALLFOLDER">
+      <Component Id="UpdateCheckPolicyOff" Guid="*" Condition='DISABLEUPDATECHECK = "1"'>
+        <RegistryValue Root="HKLM"
+                       Key="SOFTWARE\Policies\SysAdminDoc\NVMeDriverPatcher"
+                       Name="CheckForUpdates"
+                       Type="integer"
+                       Value="0"
+                       KeyPath="yes" />
       </Component>
     </ComponentGroup>
 

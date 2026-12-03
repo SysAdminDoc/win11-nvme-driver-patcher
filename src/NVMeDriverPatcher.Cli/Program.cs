@@ -230,7 +230,7 @@ class Program
                 "etw" => EtwCommand(config).GetAwaiter().GetResult(),
                 "winpe" => WinPECommand(config, isoOut).GetAwaiter().GetResult(),
                 "winpe-freshness" or "winpe-status" => WinPEFreshnessCommand(config, inputPath).GetAwaiter().GetResult(),
-                "telemetry" => TelemetryCommand(config, telemetryEndpoint).GetAwaiter().GetResult(),
+                "compat-report" or "telemetry" => CompatReportCommand(config, telemetryEndpoint),
                 "verifier-on" => VerifierOnCommand(),
                 "verifier-off" => VerifierOffCommand(),
                 "verifier-status" => VerifierStatusCommand(),
@@ -1191,28 +1191,23 @@ class Program
         };
     }
 
-    static async Task<int> TelemetryCommand(AppConfig config, string? endpoint)
+    static int CompatReportCommand(AppConfig config, string? endpoint)
     {
         var preflight = PreflightService.RunAll();
         var verification = PatchVerificationService.Evaluate(config);
         var watchdog = EventLogWatchdogService.Evaluate(config);
         var reliability = ReliabilityService.GetCorrelation(verification.PatchAppliedAt);
-        var report = CompatTelemetryService.BuildReport(config, preflight, watchdog, reliability, verification, null);
-        var path = CompatTelemetryService.SaveReport(config, report);
+        var report = CompatReportService.BuildReport(config, preflight, watchdog, reliability, verification, null);
+        var path = CompatReportService.SaveReport(config, report);
         Console.WriteLine($"Compat report saved to: {path}");
-        if (string.IsNullOrWhiteSpace(endpoint))
+        Console.WriteLine("It stays on this PC. To share it, attach the file to a GitHub issue.");
+        if (!string.IsNullOrWhiteSpace(endpoint))
         {
-            Console.WriteLine("(No --endpoint=<url> supplied, payload kept local. Review, then resubmit with --endpoint= to share.)");
-            return 0;
-        }
-        if (!config.CompatTelemetryEnabled)
-        {
-            Console.WriteLine("[BLOCKED] Compatibility telemetry submission is disabled by Group Policy.");
+            // Uploading was removed. Fail loudly so a script that still passes --endpoint notices.
+            Console.Error.WriteLine("[WARN] --endpoint is no longer supported: the app never uploads reports. Nothing was sent.");
             return 1;
         }
-        var submission = await CompatTelemetryService.SubmitAsync(endpoint, report);
-        Console.WriteLine(submission.Summary);
-        return submission.Success ? 0 : 1;
+        return 0;
     }
 
     static int VerifierOnCommand()

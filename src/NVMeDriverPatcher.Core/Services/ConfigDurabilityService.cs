@@ -229,7 +229,7 @@ public static partial class ConfigService
             config.IncludeServerKey,
             config.IncludeStandaloneFuture,
             config.SkipWarnings,
-            config.CompatTelemetryEnabled,
+            config.CheckForUpdates,
             config.PersistenceGuardEnabled,
             config.PersistenceGuardMaxReapplies,
             config.PersistenceGuardConsecutiveReapplies,
@@ -287,7 +287,7 @@ public static partial class ConfigService
         config.IncludeServerKey = saved.IncludeServerKey;
         config.IncludeStandaloneFuture = saved.IncludeStandaloneFuture;
         config.SkipWarnings = saved.SkipWarnings;
-        config.CompatTelemetryEnabled = saved.CompatTelemetryEnabled;
+        config.CheckForUpdates = saved.CheckForUpdates;
         // The guard's re-apply budget is the only thing bounding an automatic re-arm loop, and it
         // is spent BEFORE the mutation precisely so a machine that never comes back cannot retry
         // forever. Dropping it here restarted the count at zero on every boot.

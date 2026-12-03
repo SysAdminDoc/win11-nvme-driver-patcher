@@ -19,6 +19,11 @@ public partial class MainViewModel
     public bool PatchProfileEditable => _policyOverlay.PatchProfile is null;
     public bool ServerKeyEditable => _policyOverlay.IncludeServerKey is null;
     public bool StandaloneFutureEditable => _policyOverlay.IncludeStandaloneFuture is null && IsFullModeSelected;
+    public bool CheckForUpdatesEditable => _policyOverlay.CheckForUpdates is null;
+
+    public string CheckForUpdatesToolTip => CheckForUpdatesEditable
+        ? "When the app opens, ask GitHub for the newest release and show a badge if one is out. The request carries only the app version."
+        : "Set by Group Policy or the installer";
 
     public string SafeProfileToolTip => PatchProfileEditable
         ? "Writes the primary flag plus Safe Boot entries. This is the lowest-risk default."
@@ -111,6 +116,8 @@ public partial class MainViewModel
 
     partial void OnEnableToastsChanged(bool value) => DebouncedSaveSettings();
 
+    partial void OnCheckForUpdatesChanged(bool value) => DebouncedSaveSettings();
+
     partial void OnWriteEventLogChanged(bool value)
     {
         UpdateActivitySummary();
@@ -140,6 +147,7 @@ public partial class MainViewModel
         Config.AutoSaveLog = AutoSaveLog;
         Config.EnableToasts = EnableToasts;
         Config.WriteEventLog = WriteEventLog;
+        if (_policyOverlay.CheckForUpdates is null) Config.CheckForUpdates = CheckForUpdates;
         // AppConfig.RestartDelay setter clamps to 0..3600. We additionally enforce the UI's
         // documented 5..300s range here so an invalid free-text entry never silently becomes
         // a 3600-second restart countdown.

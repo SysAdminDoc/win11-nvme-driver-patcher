@@ -63,7 +63,3 @@ CONTINUATION_PROMPT.md
 
 # Test run artifacts (blame hang/crash dumps land here and are large)
 TestResults/
-
-# Telemetry receiver dependencies and wrangler output
-node_modules/
-.wrangler/
