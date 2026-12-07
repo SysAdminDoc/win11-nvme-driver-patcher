@@ -89,10 +89,13 @@ function Invoke-Step {
 }
 
 # The four programs are in Program Files and the watchdog service is up. $What names the step
-# ("install", "repair") in the result and in the failure text.
+# ("install", "repair") in the result and in the failure text. -NoService checks a default-feature
+# install instead: the three programs, and no watchdog service registered.
 function Test-InstalledLayout {
-    param([string]$What)
-    foreach ($file in 'NVMeDriverPatcher.exe', 'NVMeDriverPatcher.Cli.exe', 'NVMeDriverPatcher.Tray.exe', 'NVMeDriverPatcher.Watchdog.exe') {
+    param([string]$What, [switch]$NoService)
+    $files = @('NVMeDriverPatcher.exe', 'NVMeDriverPatcher.Cli.exe', 'NVMeDriverPatcher.Tray.exe')
+    if (-not $NoService) { $files += 'NVMeDriverPatcher.Watchdog.exe' }
+    foreach ($file in $files) {
         if (-not (Test-Path -LiteralPath (Join-Path $installDir $file) -PathType Leaf)) {
             throw "Program Files is missing $file after $What."
         }
@@ -100,6 +103,11 @@ function Test-InstalledLayout {
     Write-Step "program-files $What" 0 $installDir
 
     $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
+    if ($NoService) {
+        if ($service) { throw "The watchdog service is registered after $What, which asked for default features only." }
+        Write-Step "service-absent $What" 0 $serviceName
+        return
+    }
     if (-not $service) { throw "The watchdog service is not registered after $What." }
     # The MSI starts the service and waits for it, so anything but Running means it died since.
     if ($service.Status -ne 'Running') { throw "The watchdog service is $($service.Status) after $What." }
@@ -114,14 +122,15 @@ try {
 
     $installArgs = @('/i', $msiPath, '/qn', '/norestart', '/l*v', (Join-Path $outRoot 'install.log'))
     if ($previousMsiName) {
-        # Upgrade route: the older release goes on first, with every feature.
+        # Upgrade route: the older release goes on first with its default features, which is what
+        # every real 5.x install has. 5.1.0 through 5.7.0 roll back (1603) when the watchdog service
+        # feature is asked for, so ADDLOCAL=ALL can't be the baseline.
         $previousMsiPath = Join-Path $inputRoot $previousMsiName
         if (-not (Test-Path -LiteralPath $previousMsiPath -PathType Leaf)) { throw 'The MSI to upgrade from was not mapped into the sandbox.' }
-        Invoke-Step 'install-previous' $msiexec @('/i', $previousMsiPath, '/qn', '/norestart', 'ADDLOCAL=ALL', '/l*v', (Join-Path $outRoot 'install-previous.log')) @(0, 3010) | Out-Null
-        Test-InstalledLayout 'install-previous'
+        Invoke-Step 'install-previous' $msiexec @('/i', $previousMsiPath, '/qn', '/norestart', '/l*v', (Join-Path $outRoot 'install-previous.log')) @(0, 3010) | Out-Null
+        Test-InstalledLayout 'install-previous' -NoService
         Invoke-Step 'cli-version-previous' $cliExe @('version') | Out-Null
-        # The upgrade asks for no features: it has to carry the old install's features over
-        # by itself, the opt-in watchdog service included.
+        # The upgrade asks for no features: it has to carry the old install's features over by itself.
     }
     else {
         # ADDLOCAL=ALL turns on the opt-in watchdog service feature too.
@@ -130,7 +139,15 @@ try {
 
     # 3010 = reboot wanted, fine.
     Invoke-Step 'install' $msiexec $installArgs @(0, 3010) | Out-Null
-    Test-InstalledLayout 'install'
+    if ($previousMsiName) {
+        Test-InstalledLayout 'install' -NoService
+        # Then the service goes on the way the docs tell an existing install to add it.
+        Invoke-Step 'add-watchdog-feature' $msiexec @('/i', $msiPath, '/qn', '/norestart', 'ADDLOCAL=WatchdogService', '/l*v', (Join-Path $outRoot 'add-watchdog-feature.log')) @(0, 3010) | Out-Null
+        Test-InstalledLayout 'add-watchdog-feature'
+    }
+    else {
+        Test-InstalledLayout 'install'
+    }
 
     $version = Invoke-Step 'cli-version' $cliExe @('version')
     if ($version -notmatch 'NVMe Driver Patcher CLI v\d+\.\d+\.\d+') { throw "Installed CLI answered unexpectedly: $version" }

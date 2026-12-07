@@ -74,7 +74,8 @@ WOW6432Node, where the PowerShell module and the Intune detection script never l
 `scripts\Test-MsiSandbox.ps1 -MsiPath <msi> [-UpgradeFromMsiPath <older msi>]` installs the package in
 Windows Sandbox, checks the files, the watchdog service, the CLI and the scheduled tasks, repairs it after
 deleting a few files, uninstalls it and looks for leftovers. With `-UpgradeFromMsiPath` it installs the older
-MSI first and checks the upgrade leaves a single product behind.
+MSI first with its default features (5.1.0 through 5.7.0 roll back when asked for the watchdog service), checks
+the upgrade keeps them and leaves a single product behind, then adds the service with `ADDLOCAL=WatchdogService`.
 
 ## Signing
 
