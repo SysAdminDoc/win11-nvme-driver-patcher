@@ -140,12 +140,8 @@ public sealed class SystemToolPathServiceTests
         @"|(?<!\w)FileName\s*=\s*""(?<tool>[^""\\/:.]+(?:\.(?:exe|com|cmd|bat))?)""",
         RegexOptions.Compiled);
 
-    // Fixtures that must carry a bare name, as (file, tool). node has no fixed install path, and the
-    // test skips itself when it is missing, so it is looked up on PATH on purpose.
-    private static readonly (string File, string Tool)[] BareNameAllowlist =
-    [
-        ("TelemetryReceiverSummaryTests.cs", "node"),
-    ];
+    // Fixtures that must carry a bare name, as (file, tool), each with the reason in a comment.
+    private static readonly (string File, string Tool)[] BareNameAllowlist = [];
 
     [Fact]
     public void NoTestLaunchesAToolByBareName()
@@ -220,8 +216,6 @@ public sealed class SystemToolPathServiceTests
             "an https URL opened through the shell after IsAllowedBrowserUrl, not a tool"),
         ("src/NVMeDriverPatcher.Core/Services/DataFileProvenanceService.cs", "fileName",
             "a provenance record's FileName property, not a process launch"),
-        ("tests/NVMeDriverPatcher.Tests/TelemetryReceiverSummaryTests.cs", "\"node\"",
-            "node has no fixed install path and the test skips itself when it's missing"),
         ("tests/NVMeDriverPatcher.Tests/DataFileProvenanceServiceTests.cs", "\"compat.json\"",
             "a provenance record's FileName property, not a process launch"),
     ];
