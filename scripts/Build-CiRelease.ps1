@@ -9,8 +9,8 @@
 param(
     [string]$Configuration = 'Release',
     [string]$OutputDir,
-    # Unsigned test runs only: report stale build rules as a warning. Signed runs never pass this,
-    # so a release can't ship rules that have gone stale.
+    # Unsigned and test-signed runs only: report stale build rules as a warning. Release-signed runs
+    # never pass this, so a release can't ship rules that have gone stale.
     [switch]$AllowStaleRules
 )
 
@@ -41,7 +41,7 @@ $global:LASTEXITCODE = 0
     -FeatureIdsPath (Join-Path $repoRoot 'src\NVMeDriverPatcher.Core\feature_ids.json')
 if ($LASTEXITCODE -ne 0) {
     if (-not $AllowStaleRules) { throw 'Bundled windows_build_rules.json is stale or about to go stale; refusing to build a release.' }
-    Write-Warning 'Bundled windows_build_rules.json is stale. Continuing only because this is an unsigned test build.'
+    Write-Warning 'Bundled windows_build_rules.json is stale. Continuing only because this is not a release-signed build.'
     $global:LASTEXITCODE = 0
 }
 
