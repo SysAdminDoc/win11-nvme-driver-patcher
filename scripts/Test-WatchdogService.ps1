@@ -58,7 +58,9 @@ try {
     if ([regex]::Matches($failure, 'RESTART', 'IgnoreCase').Count -lt 2) {
         throw 'First and second SCM failure actions are not both restart.'
     }
-    if ($failure -match 'REBOOT') { throw 'Watchdog recovery must never reboot the machine.' }
+    # sc prints a REBOOT_MESSAGE field for every service that has failure actions, so match the
+    # action line ("REBOOT -- Delay = ...") rather than the word.
+    if ($failure -match '\bREBOOT\s+--') { throw 'Watchdog recovery must never reboot the machine.' }
 
     $failureFlag = Invoke-ScQuery 'qfailureflag'
     if ($failureFlag -notmatch 'FAILURE_ACTIONS_ON_NONCRASH_FAILURES\s*:\s*TRUE') {
