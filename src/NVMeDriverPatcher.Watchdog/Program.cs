@@ -66,6 +66,15 @@ internal static class Program
 
     private static int HandleServiceControl(string verb)
     {
+        // The exe runs asInvoker (SCM starts it as LocalService, which can't be elevated), so these
+        // verbs no longer raise a UAC prompt on their own. Say what to do instead of sc.exe's bare
+        // "Access is denied". The MSI's deferred custom action runs as SYSTEM and passes.
+        if (!IsElevated())
+        {
+            Console.Error.WriteLine($"{verb} changes a Windows service and its permissions. Run it again from an elevated prompt (Run as administrator).");
+            return 5;
+        }
+
         if (verb.Contains("grant-runtime-access", StringComparison.OrdinalIgnoreCase))
         {
             var stateAccess = GrantStateDirectoryAccess();
@@ -169,6 +178,13 @@ internal static class Program
     // every control verb runs elevated (requireAdministrator manifest, and the MSI custom action
     // runs it as SYSTEM with Impersonate="no"), so a planted sc.exe would inherit that token, and
     // a planted stub can return success to hide that no service was ever registered.
+    private static bool IsElevated()
+    {
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        return new System.Security.Principal.WindowsPrincipal(identity)
+            .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+    }
+
     private static int RunSc(params string[] args)
         => RunProcess(SystemToolPathService.Resolve("sc.exe"), args);
 

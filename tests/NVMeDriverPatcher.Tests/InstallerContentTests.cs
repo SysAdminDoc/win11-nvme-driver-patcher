@@ -69,6 +69,23 @@ public sealed class InstallerContentTests
     }
 
     [Fact]
+    public void WatchdogExe_ManifestLetsTheLocalServiceAccountStartIt()
+    {
+        // SCM starts the watchdog as LocalService, a token that can never be elevated. While the
+        // Watchdog borrowed the GUI's requireAdministrator manifest, every start failed with "The
+        // requested operation requires elevation" (SCM event 7000), and the MSI's ServiceControl
+        // wait rolled the whole install back with error 1920 whenever the WatchdogService feature
+        // was chosen (seen on the 24H2 rig, 2026-12-07).
+        var csproj = Read("src", "NVMeDriverPatcher.Watchdog", "NVMeDriverPatcher.Watchdog.csproj");
+        var manifestRel = Regex.Match(csproj, @"<ApplicationManifest>([^<]+)</ApplicationManifest>").Groups[1].Value.Trim();
+        Assert.False(string.IsNullOrEmpty(manifestRel));
+
+        var manifest = File.ReadAllText(Path.Combine(RepoRoot(), "src", "NVMeDriverPatcher.Watchdog", manifestRel));
+        var level = Regex.Match(manifest, @"requestedExecutionLevel\s+level=""([^""]+)""").Groups[1].Value;
+        Assert.Equal("asInvoker", level);
+    }
+
+    [Fact]
     public void WatchdogService_WixPinsRecoveryPrivilegeAndAclContract()
     {
         var wxs = Read("packaging", "wix", "NVMeDriverPatcher.wxs");
