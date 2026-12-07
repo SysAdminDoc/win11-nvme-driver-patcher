@@ -63,6 +63,11 @@ public sealed class StatusChipBackgroundTests
                 var header = Assert.IsType<Grid>(LogicalTreeHelper.GetParent(LogicalTreeHelper.GetParent(title)));
                 var chip = Assert.Single(header.Children.OfType<Border>());
 
+                // The constructor starts a workspace history refresh without awaiting it, and when
+                // it lands it recomputes the badge from this PC's recovery files ("3 missing"),
+                // overwriting the values set below. A new refresh supersedes it; let that one finish.
+                Settle(vm.RefreshOperationalHistoryAsync());
+
                 foreach (var mode in new[] { AppThemeMode.Dark, AppThemeMode.Light, AppThemeMode.HighContrast })
                 {
                     ThemeService.ApplyMode(mode);
@@ -70,11 +75,13 @@ public sealed class StatusChipBackgroundTests
                     vm.RecoveryTabBadgeText = "Ready";
                     vm.RecoveryTabBadgeColor = "Green";
                     Pump();
+                    Assert.Equal("Ready", vm.RecoveryTabBadgeText);
                     Assert.Equal(BrushColor("GreenBg"), Assert.IsType<SolidColorBrush>(chip.Background).Color);
 
                     vm.RecoveryTabBadgeText = "2 missing";
                     vm.RecoveryTabBadgeColor = "Yellow";
                     Pump();
+                    Assert.Equal("2 missing", vm.RecoveryTabBadgeText);
                     Assert.Equal(BrushColor("YellowBg"), Assert.IsType<SolidColorBrush>(chip.Background).Color);
                 }
             }
@@ -102,6 +109,17 @@ public sealed class StatusChipBackgroundTests
 
     private static void Pump() =>
         Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+
+    // Runs the dispatcher until a task that resumes on it has finished, then rethrows its failure.
+    private static void Settle(Task task)
+    {
+        var frame = new DispatcherFrame();
+        task.ContinueWith(_ => frame.Continue = false, TaskScheduler.Default);
+        using var timeout = new System.Threading.Timer(_ => frame.Continue = false, null, TimeSpan.FromSeconds(30), Timeout.InfiniteTimeSpan);
+        Dispatcher.PushFrame(frame);
+        Assert.True(task.IsCompleted, "The workspace history refresh did not finish within 30 seconds.");
+        task.GetAwaiter().GetResult();
+    }
 
     private static IEnumerable<DependencyObject> LogicalDescendants(DependencyObject root)
     {
