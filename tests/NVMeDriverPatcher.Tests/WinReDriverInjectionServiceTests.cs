@@ -198,7 +198,7 @@ public sealed class WinReDriverInjectionServiceTests
                 return Task.FromResult(string.Empty);
             }
 
-            var result = await WinReDriverInjectionService.ApplyAsync(plan, root, Runner);
+            var result = await WinReDriverInjectionService.ApplyAsync(plan, root, Runner, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.True(result.Success, result.Summary);
             Assert.True(File.Exists(result.BackupPath));
@@ -237,7 +237,7 @@ public sealed class WinReDriverInjectionServiceTests
             var plan = WinReDriverInjectionService.BuildPlan(image, Path.Combine(root, "mount"), inf);
 
             var result = await WinReDriverInjectionService.ApplyAsync(plan, root,
-                (_, _, _, _) => Task.FromResult(string.Empty));
+                (_, _, _, _) => Task.FromResult(string.Empty), cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.True(result.Success, result.Summary);
             var attributes = File.GetAttributes(result.BackupPath!);
@@ -274,7 +274,7 @@ public sealed class WinReDriverInjectionServiceTests
                 return Task.FromResult(string.Empty);
             }
 
-            var result = await WinReDriverInjectionService.ApplyAsync(plan, root, Runner);
+            var result = await WinReDriverInjectionService.ApplyAsync(plan, root, Runner, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.False(result.Success);
             Assert.Contains("add failed", result.Summary);
@@ -317,7 +317,7 @@ public sealed class WinReDriverInjectionServiceTests
             var log = new List<string>();
 
             var result = await WinReDriverInjectionService.ApplyAsync(
-                plan, root, (_, _, _, _) => Task.FromResult(string.Empty), log.Add);
+                plan, root, (_, _, _, _) => Task.FromResult(string.Empty), log.Add, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.True(result.Success, result.Summary);
             Assert.True(File.Exists(original));
@@ -365,7 +365,7 @@ public sealed class WinReDriverInjectionServiceTests
             var result = await WinReDriverInjectionService.ApplyAsync(plan, root, (_, args, _, _) =>
                 args.Any(a => a.Contains("/Add-Driver", StringComparison.Ordinal))
                     ? throw new InvalidOperationException("add failed")
-                    : Task.FromResult(string.Empty));
+                    : Task.FromResult(string.Empty), cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.False(result.Success);
             Assert.True(File.Exists(result.BackupPath));
@@ -485,23 +485,23 @@ public sealed class WinReDriverInjectionServiceTests
             }
 
             var first = await WinReDriverInjectionService.ApplyAsync(
-                WinReDriverInjectionService.BuildPlan(image, mount, inf), root, Runner);
+                WinReDriverInjectionService.BuildPlan(image, mount, inf), root, Runner, cancellationToken: TestContext.Current.CancellationToken);
             Assert.True(first.Success, first.Summary);
             Assert.False(first.AlreadyCurrent);
-            var afterFirst = await WinReDriverInjectionService.ComputeSha256Async(image);
+            var afterFirst = await WinReDriverInjectionService.ComputeSha256Async(image, cancellationToken: TestContext.Current.CancellationToken);
             var sizeAfterFirst = new FileInfo(image).Length;
             commands.Clear();
             var log = new List<string>();
 
             var second = await WinReDriverInjectionService.ApplyAsync(
-                WinReDriverInjectionService.BuildPlan(image, mount, inf), root, Runner, log.Add);
+                WinReDriverInjectionService.BuildPlan(image, mount, inf), root, Runner, log.Add, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.True(second.Success, second.Summary);
             Assert.True(second.AlreadyCurrent);
             Assert.Contains("already current", second.Summary, StringComparison.Ordinal);
             Assert.Contains(log, line => line.Contains("oem0.inf", StringComparison.Ordinal) && line.Contains(StagedVersion, StringComparison.Ordinal));
             Assert.Null(second.BackupPath);
-            Assert.Equal(afterFirst, await WinReDriverInjectionService.ComputeSha256Async(image));
+            Assert.Equal(afterFirst, await WinReDriverInjectionService.ComputeSha256Async(image, cancellationToken: TestContext.Current.CancellationToken));
             Assert.Equal(sizeAfterFirst, new FileInfo(image).Length);
             // Only the read-only look ran: no writable mount, no add, no commit, and no second backup.
             Assert.Contains(commands, c => c.Contains("/Mount-Image") && c.Contains("/ReadOnly"));
@@ -537,7 +537,7 @@ public sealed class WinReDriverInjectionServiceTests
                 var command = string.Join(" ", args);
                 commands.Add(command);
                 return Task.FromResult(command.Contains("/Get-Drivers") ? listing : string.Empty);
-            });
+            }, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.True(result.Success, result.Summary);
             Assert.Contains("oem0.inf, oem1.inf", result.Summary, StringComparison.Ordinal);
@@ -616,7 +616,7 @@ public sealed class WinReDriverInjectionServiceTests
                 var command = string.Join(" ", args);
                 commands.Add(command);
                 return Task.FromResult(command.Contains("/Get-Drivers") ? listing : string.Empty);
-            });
+            }, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.True(result.Success, result.Summary);
             Assert.True(result.AlreadyCurrent);
@@ -654,7 +654,7 @@ public sealed class WinReDriverInjectionServiceTests
                 if (command.Contains("/Remove-Driver"))
                     return Task.FromException<string>(new InvalidOperationException("DISM exited with 50"));
                 return Task.FromResult(command.Contains("/Get-Drivers") ? listing : string.Empty);
-            });
+            }, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.True(result.Success, result.Summary);
             Assert.True(result.RemovalFailed);
@@ -692,7 +692,7 @@ public sealed class WinReDriverInjectionServiceTests
                 if (command.Contains("/Remove-Driver"))
                     return Task.FromException<string>(new InvalidOperationException("DISM exited with 50"));
                 return Task.FromResult(command.Contains("/Get-Drivers") ? listing : string.Empty);
-            });
+            }, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.False(result.Success);
             Assert.False(result.RemovalFailed);
@@ -794,8 +794,8 @@ public sealed class WinReDriverInjectionServiceTests
             File.WriteAllText(partial, "copy");
 
             var holder = new FileStream(partial, FileMode.Open, FileAccess.Read, FileShare.None);
-            var release = Task.Run(async () => { await Task.Delay(150); holder.Dispose(); });
-            await WinReDriverInjectionService.PublishBackupAsync(partial, target, TimeSpan.FromSeconds(5));
+            var release = Task.Run(async () => { await Task.Delay(150); holder.Dispose(); }, cancellationToken: TestContext.Current.CancellationToken);
+            await WinReDriverInjectionService.PublishBackupAsync(partial, target, TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
             await release;
 
             Assert.True(File.Exists(target));
@@ -805,7 +805,7 @@ public sealed class WinReDriverInjectionServiceTests
             using (new FileStream(partial, FileMode.Open, FileAccess.Read, FileShare.None))
             {
                 await Assert.ThrowsAsync<IOException>(() =>
-                    WinReDriverInjectionService.PublishBackupAsync(partial, Path.Combine(root, "other.bak"), TimeSpan.FromMilliseconds(200)));
+                    WinReDriverInjectionService.PublishBackupAsync(partial, Path.Combine(root, "other.bak"), TimeSpan.FromMilliseconds(200), cancellationToken: TestContext.Current.CancellationToken));
             }
             Assert.True(File.Exists(partial));
         }

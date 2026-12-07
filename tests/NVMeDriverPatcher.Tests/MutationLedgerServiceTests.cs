@@ -386,7 +386,7 @@ public sealed class MutationLedgerServiceTests
             mutex.ReleaseMutex();
         });
         holder.Start();
-        holding.Wait();
+        holding.Wait(cancellationToken: TestContext.Current.CancellationToken);
         try
         {
             var sw = System.Diagnostics.Stopwatch.StartNew();

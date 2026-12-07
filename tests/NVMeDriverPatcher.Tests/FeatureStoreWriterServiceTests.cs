@@ -1,6 +1,5 @@
 using NVMeDriverPatcher.Models;
 using NVMeDriverPatcher.Services;
-using Xunit.Abstractions;
 
 namespace NVMeDriverPatcher.Tests;
 
@@ -41,8 +40,8 @@ public sealed class FeatureStoreWriterServiceTests
             acquired.Set();
             release.Wait();
             mutex.ReleaseMutex();
-        });
-        Assert.True(acquired.Wait(TimeSpan.FromSeconds(5)));
+        }, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(acquired.Wait(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken));
 
         try
         {
@@ -65,7 +64,7 @@ public sealed class FeatureStoreWriterServiceTests
         finally
         {
             release.Set();
-            await holder.WaitAsync(TimeSpan.FromSeconds(5));
+            await holder.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
         }
     }
 

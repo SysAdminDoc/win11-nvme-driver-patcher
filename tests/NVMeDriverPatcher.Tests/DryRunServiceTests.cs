@@ -295,7 +295,7 @@ public sealed class DryRunServiceTests
             mutex.ReleaseMutex();
         });
         holder.Start();
-        holding.Wait();
+        holding.Wait(cancellationToken: TestContext.Current.CancellationToken);
         try
         {
             var config = new AppConfig { WorkingDir = Path.Combine(Path.GetTempPath(), "NVMeDriverPatcher.DryRun." + Guid.NewGuid().ToString("N")) };

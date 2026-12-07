@@ -134,8 +134,8 @@ public sealed class EventLogWatchdogServiceTests
             acquired.Set();
             release.Wait();
             mutex.ReleaseMutex();
-        });
-        Assert.True(acquired.Wait(TimeSpan.FromSeconds(5)));
+        }, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.True(acquired.Wait(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken));
 
         try
         {
@@ -160,7 +160,7 @@ public sealed class EventLogWatchdogServiceTests
         finally
         {
             release.Set();
-            await holder.WaitAsync(TimeSpan.FromSeconds(5));
+            await holder.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken: TestContext.Current.CancellationToken);
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }

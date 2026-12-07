@@ -54,8 +54,8 @@ public sealed class AtomicFileTests : IDisposable
             using var handle = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
             gate.Set();
             Thread.Sleep(60);
-        });
-        gate.Wait();
+        }, cancellationToken: TestContext.Current.CancellationToken);
+        gate.Wait(cancellationToken: TestContext.Current.CancellationToken);
 
         AtomicFile.WriteAllText(path, "new");
 

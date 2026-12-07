@@ -124,7 +124,7 @@ public sealed class AutoUpdaterServiceTests
 
         var result = await AutoUpdaterService.FetchLatestAssetAsync(
             "https://api.github.com/repos/example/project/releases/latest",
-            client);
+            client, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(ReleaseAssetFetchStatus.RateLimited, result.Status);
         Assert.Equal(403, result.HttpStatusCode);
@@ -138,7 +138,7 @@ public sealed class AutoUpdaterServiceTests
 
         var result = await AutoUpdaterService.FetchLatestAssetAsync(
             "https://api.github.com/repos/example/project/releases/latest",
-            client);
+            client, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(ReleaseAssetFetchStatus.InvalidResponse, result.Status);
         Assert.Contains("invalid JSON", result.Summary, StringComparison.OrdinalIgnoreCase);
@@ -152,7 +152,7 @@ public sealed class AutoUpdaterServiceTests
 
         var result = await AutoUpdaterService.FetchLatestAssetAsync(
             "https://api.github.com/repos/example/project/releases/latest",
-            client);
+            client, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(ReleaseAssetFetchStatus.NetworkError, result.Status);
         Assert.Contains("offline", result.Summary, StringComparison.OrdinalIgnoreCase);
@@ -167,7 +167,7 @@ public sealed class AutoUpdaterServiceTests
 
         var result = await AutoUpdaterService.FetchLatestAssetAsync(
             "https://api.github.com/repos/example/project/releases/latest",
-            client);
+            client, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(ReleaseAssetFetchStatus.NoSuitableAsset, result.Status);
         Assert.Equal("v5.1.0", result.Tag);
@@ -183,7 +183,7 @@ public sealed class AutoUpdaterServiceTests
 
         var result = await AutoUpdaterService.FetchLatestAssetAsync(
             "https://api.github.com/repos/example/project/releases/latest",
-            client);
+            client, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(result.IsAvailable);
         Assert.Equal(ReleaseAssetFetchStatus.Available, result.Status);

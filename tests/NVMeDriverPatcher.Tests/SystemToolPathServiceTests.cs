@@ -341,8 +341,8 @@ public sealed class SystemToolPathServiceTests
             using var proc = System.Diagnostics.Process.Start(psi)!;
             // Read asynchronously and bound the wait: a synchronous ReadToEnd turns a stub that
             // blocks on stdin into a wedged suite instead of one failing test.
-            var stdout = proc.StandardOutput.ReadToEndAsync();
-            var stderr = proc.StandardError.ReadToEndAsync();
+            var stdout = proc.StandardOutput.ReadToEndAsync(cancellationToken: TestContext.Current.CancellationToken);
+            var stderr = proc.StandardError.ReadToEndAsync(cancellationToken: TestContext.Current.CancellationToken);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             try
             {

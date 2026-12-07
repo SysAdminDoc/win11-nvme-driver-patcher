@@ -20,7 +20,7 @@ public sealed class WinPEMediaFreshnessServiceTests : IDisposable
         var inventory = Inventory(Controller("PCI\\VEN_1234\\1", "stornvme.inf", "1.0",
             WinPEControllerCoverage.Inbox));
 
-        var snapshot = await WinPEMediaFreshnessService.CaptureSourcesAsync(kit!, inventory, winre);
+        var snapshot = await WinPEMediaFreshnessService.CaptureSourcesAsync(kit!, inventory, winre, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal(AppConfig.AppVersion, snapshot.ToolVersion);
         Assert.Matches("^[0-9a-f]{64}$", snapshot.RecoveryKitManifestSha256);

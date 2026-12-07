@@ -44,7 +44,7 @@ public sealed class RecoverySafetyGateServiceTests : IDisposable
         Assert.False(patch.Success);
         Assert.Contains(patchLog, line => line.Contains("unresolved startup recovery", StringComparison.OrdinalIgnoreCase));
 
-        var fallback = await FallbackApplyService.ApplyAsync(Path.GetTempPath());
+        var fallback = await FallbackApplyService.ApplyAsync(Path.GetTempPath(), cancellationToken: TestContext.Current.CancellationToken);
         Assert.False(fallback.Success);
         Assert.Contains("unresolved startup recovery", fallback.Message, StringComparison.OrdinalIgnoreCase);
 

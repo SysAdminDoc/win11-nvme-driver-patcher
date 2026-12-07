@@ -18,7 +18,7 @@ public sealed class TestProcessRunnerTests
         startInfo.ArgumentList.Add("-Command");
         startInfo.ArgumentList.Add("Start-Sleep -Seconds 30");
 
-        var result = await TestProcessRunner.RunAsync(startInfo, TimeSpan.FromMilliseconds(250));
+        var result = await TestProcessRunner.RunAsync(startInfo, TimeSpan.FromMilliseconds(250), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(result.TimedOut);
         Assert.Equal(-1, result.ExitCode);

@@ -14,7 +14,7 @@ public sealed class WinPERecoveryBuilderServiceTests
         {
             OutputDir = Path.GetTempPath(),
             RecoveryKitDir = Path.Combine(Path.GetTempPath(), $"missing-kit-{Guid.NewGuid():N}")
-        });
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.False(result.Success);
         Assert.Contains("self-verifying Recovery Kit is required", result.Summary, StringComparison.Ordinal);
@@ -116,7 +116,7 @@ public sealed class WinPERecoveryBuilderServiceTests
                     Directory.CreateDirectory(args[2]);
                     File.WriteAllText(Path.Combine(args[2], "iaStorVD.inf"), "[Version]\r\nSignature=\"$Windows NT$\"");
                     return Task.CompletedTask;
-                });
+                }, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Single(calls);
             Assert.Equal(["/export-driver", "oem42.inf", calls[0][2]], calls[0]);
@@ -146,7 +146,7 @@ public sealed class WinPERecoveryBuilderServiceTests
             await WinPERecoveryBuilderService.ExportControllerPackagesAsync(
                 media,
                 Inventory(first, second),
-                (_, _, _, _) => throw new InvalidOperationException("PnPUtil access denied"));
+                (_, _, _, _) => throw new InvalidOperationException("PnPUtil access denied"), cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.All(new[] { first, second }, controller =>
             {
@@ -181,7 +181,7 @@ public sealed class WinPERecoveryBuilderServiceTests
                         startnetPresentAtCommit = File.Exists(WinPERecoveryBuilderService.StartnetTargetPath(
                             Path.Combine(tree, "mount")));
                     return Task.CompletedTask;
-                });
+                }, cancellationToken: TestContext.Current.CancellationToken);
 
             Assert.Equal(WinPEControllerCoverage.Injected, controller.Coverage);
             Assert.True(startnetPresentAtCommit);
@@ -215,7 +215,7 @@ public sealed class WinPERecoveryBuilderServiceTests
                         if (args.Contains("/Add-Driver"))
                             throw new InvalidOperationException("signature rejected");
                         return Task.CompletedTask;
-                    }));
+                    }, cancellationToken: TestContext.Current.CancellationToken));
 
             Assert.Contains("coverage incomplete", exception.Message, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(WinPEControllerCoverage.Missing, controller.Coverage);
@@ -246,7 +246,7 @@ public sealed class WinPERecoveryBuilderServiceTests
                     {
                         calls.Add(args);
                         return Task.CompletedTask;
-                    }));
+                    }, cancellationToken: TestContext.Current.CancellationToken));
 
             Assert.Contains("coverage incomplete", exception.Message, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("hash changed", controller.Detail, StringComparison.OrdinalIgnoreCase);

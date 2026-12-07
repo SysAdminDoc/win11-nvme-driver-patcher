@@ -360,7 +360,7 @@ public sealed class DiagnosticsServiceTests : IDisposable
                 Interlocked.Increment(ref committedWrites);
                 Thread.Sleep(2);
             }
-        });
+        }, cancellationToken: TestContext.Current.CancellationToken);
 
         try
         {
@@ -405,7 +405,7 @@ public sealed class DiagnosticsServiceTests : IDisposable
         finally
         {
             cancellation.Cancel();
-            await writer.WaitAsync(TimeSpan.FromSeconds(10));
+            await writer.WaitAsync(TimeSpan.FromSeconds(10), cancellationToken: TestContext.Current.CancellationToken);
         }
     }
 

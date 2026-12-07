@@ -69,7 +69,7 @@ public sealed class RegistryOverrideOwnershipTests : IDisposable
 
         var residue = PatchService.ProbeRemovalResidue(root, workingDir: null, log: null);
 
-        var entry = Assert.Single(residue.Where(r => r.StartsWith("Feature override value", StringComparison.Ordinal)));
+        var entry = Assert.Single(residue, r => r.StartsWith("Feature override value", StringComparison.Ordinal));
         Assert.Matches(
             $@"^Feature override value {AppConfig.PrimaryFeatureID} remains \(owner .+; current user can rewrite\)$",
             entry);

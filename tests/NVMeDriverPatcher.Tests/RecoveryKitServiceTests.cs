@@ -226,8 +226,8 @@ public sealed class RecoveryKitServiceTests : IDisposable
         // Read asynchronously and bound the wait. A synchronous ReadToEnd() here blocks until the
         // child closes stdout, so a guard script that never exits wedges the whole test run instead
         // of failing this one test — that is exactly how the PATH-shadowed `find` hang presented.
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
+        var stdout = process.StandardOutput.ReadToEndAsync(cancellationToken: TestContext.Current.CancellationToken);
+        var stderr = process.StandardError.ReadToEndAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         try

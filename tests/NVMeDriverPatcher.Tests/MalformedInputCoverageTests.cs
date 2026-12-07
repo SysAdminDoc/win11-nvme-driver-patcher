@@ -52,7 +52,7 @@ public sealed class MalformedInputCoverageTests : IDisposable
             WinPEMediaFreshnessService.CaptureSourcesAsync(
                 kit,
                 new BootStorageControllerInventory(),
-                winReImagePath: null));
+                winReImagePath: null, cancellationToken: TestContext.Current.CancellationToken));
 
         Assert.Contains("Recovery Kit integrity failed", exception.Message, StringComparison.Ordinal);
     }

@@ -18,6 +18,8 @@ internal static class TestProcessRunner
     public static BoundedProcessResult Run(ProcessStartInfo startInfo, TimeSpan timeout) =>
         RunAsync(startInfo, timeout).GetAwaiter().GetResult();
 
+    /// <param name="cancellationToken">Defaults to the running test's token, so a test the
+    /// runner cancels (or times out) kills its child tree instead of leaving it behind.</param>
     public static async Task<BoundedProcessResult> RunAsync(
         ProcessStartInfo startInfo,
         TimeSpan timeout,
@@ -25,6 +27,8 @@ internal static class TestProcessRunner
     {
         if (timeout <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(timeout));
+        if (!cancellationToken.CanBeCanceled)
+            cancellationToken = TestContext.Current.CancellationToken;
 
         using var process = new Process { StartInfo = startInfo };
         process.Start();
