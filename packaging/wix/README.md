@@ -47,11 +47,11 @@ portable exes, builds the MSI and writes the checksums in one pass:
 The MSI doesn't install the portable exes. Each portable exe carries its own copy of the .NET runtime, so
 the builder publishes the four apps a second time, self-contained but not single-file, and merges them into
 `publish\msi-input` with one shared runtime. A file two apps both ship has to be identical, with one
-exception the .NET SDK makes inside a single app too: the GUI and the Tray Agent run on the Windows Desktop
-runtime, which carries its own, newer copies of six files the console apps also ship (`WindowsBase.dll`,
-`System.Drawing.dll`, `Microsoft.VisualBasic.dll`, `System.CodeDom.dll` and the two
-`System.Diagnostics.EventLog` files). The builder keeps those copies, prints each choice, and stops on any
-other difference. That code lives in `scripts\ReleaseBuild.Common.ps1`, which `scripts\Build-CiRelease.ps1`
+exception. The GUI and the Tray Agent run on the Windows Desktop runtime, which carries its own, newer copies
+of six files the console apps also ship (`WindowsBase.dll`, `System.Drawing.dll`,
+`Microsoft.VisualBasic.dll`, `System.CodeDom.dll` and the two `System.Diagnostics.EventLog` files). The .NET
+SDK already picks those copies when it publishes the GUI alone, so the builder keeps them too. It prints
+each choice and stops on any other difference. That code lives in `scripts\ReleaseBuild.Common.ps1`, which `scripts\Build-CiRelease.ps1`
 (the GitHub runner half of a signed release) uses too.
 
 To build only the MSI from a merged folder:
