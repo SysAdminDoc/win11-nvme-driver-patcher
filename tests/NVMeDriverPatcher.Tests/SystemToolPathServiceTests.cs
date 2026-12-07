@@ -70,8 +70,8 @@ public sealed class SystemToolPathServiceTests
     /// </summary>
     private static readonly Regex NonLaunchLiteralPrefix = new(
         @"(Environment\.ProcessPath\s*\?\?\s*" +
-        @"|(Path\.Combine|Directory\.GetFiles|Directory\.Enumerate\w*|File\.Exists)\((?:[^()]|\([^()]*\))*" +
-        @"|const\s+string\s+\w+\s*=\s*" +
+        @"|\b(Path\.Combine|Directory\.GetFiles|Directory\.Enumerate\w*|File\.Exists)\((?:[^()]|\([^()]*\))*" +
+        @"|\bconst\s+string\s+\w+\s*=\s*" +
         @"|\.Equals\((?:[^()]|\([^()]*\))*" +
         @"|(==|!=)\s*)$",
         RegexOptions.Compiled);
