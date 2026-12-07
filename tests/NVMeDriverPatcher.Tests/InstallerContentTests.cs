@@ -86,6 +86,30 @@ public sealed class InstallerContentTests
     }
 
     [Fact]
+    public void Uninstall_RemovesTheEmptyDataFolderOlderBuildsLeftInTheInstallFolder()
+    {
+        // 5.1.0 to 5.7.0 created an empty Data folder beside the exe on every elevated run, and the
+        // uninstall left the install folder behind because of it (24H2 rig, 2026-12-07). The code no
+        // longer creates it; an upgraded machine still has one until the MSI removes it.
+        var wxs = Read("packaging", "wix", "NVMeDriverPatcher.wxs");
+
+        var dataDir = Regex.Match(
+            wxs,
+            @"<Directory Id=""INSTALLFOLDER""[^>]*>.*?<Directory Id=""(\w+)"" Name=""Data"" />.*?</Directory>",
+            RegexOptions.Singleline);
+        Assert.True(dataDir.Success, "INSTALLFOLDER has no Data subdirectory entry for the uninstall to remove.");
+
+        var security = Regex.Match(
+            wxs,
+            @"<ComponentGroup Id=""InstallFolderSecurity"" Directory=""INSTALLFOLDER"">.*?</ComponentGroup>",
+            RegexOptions.Singleline);
+        Assert.True(security.Success);
+        Assert.Matches(
+            $@"<RemoveFolder Id=""\w+"" Directory=""{dataDir.Groups[1].Value}"" On=""uninstall"" />",
+            security.Value);
+    }
+
+    [Fact]
     public void WatchdogService_WixPinsRecoveryPrivilegeAndAclContract()
     {
         var wxs = Read("packaging", "wix", "NVMeDriverPatcher.wxs");

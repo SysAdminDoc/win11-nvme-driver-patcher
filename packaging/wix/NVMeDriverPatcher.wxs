@@ -144,7 +144,11 @@
     </InstallExecuteSequence>
 
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="INSTALLFOLDER" Name="NVMe Driver Patcher" />
+      <Directory Id="INSTALLFOLDER" Name="NVMe Driver Patcher">
+        <!-- Never installed. 5.1.0 to 5.7.0 created an empty Data folder here on elevated runs; the
+             RemoveFolder in InstallFolderPermissions clears it so uninstall leaves nothing behind. -->
+        <Directory Id="LEGACYDATAFOLDER" Name="Data" />
+      </Directory>
     </StandardDirectory>
 
     <StandardDirectory Id="CommonAppDataFolder">
@@ -179,6 +183,8 @@
         <CreateFolder>
           <PermissionEx Sddl="O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)" />
         </CreateFolder>
+        <!-- Removes only an empty folder, so a portable-mode Data folder with state in it stays. -->
+        <RemoveFolder Id="RemoveLegacyDataFolder" Directory="LEGACYDATAFOLDER" On="uninstall" />
       </Component>
     </ComponentGroup>
 

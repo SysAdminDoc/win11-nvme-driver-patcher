@@ -384,9 +384,11 @@ public class AppConfig
             GetSharedWorkingDirPath(),
             GetLegacyUserWorkingDirPath(),
             Path.Combine(Path.GetTempPath(), TempFallbackFolderName),
-            Environment.CurrentDirectory
+            Environment.CurrentDirectory,
+            // Compare only: creating Data\ here put an empty folder beside every elevated run from
+            // Program Files, and the MSI uninstall then left the install folder behind.
+            Services.PortableModeService.PortableDataPathCandidate()
         };
-        try { runtimePaths.Add(Services.PortableModeService.PortableDataPath()); } catch { }
         return runtimePaths.Any(candidate => PathsEqual(path, candidate));
     }
 

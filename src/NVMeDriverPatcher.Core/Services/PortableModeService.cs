@@ -36,13 +36,27 @@ public static class PortableModeService
     {
         try
         {
-            if (string.IsNullOrEmpty(exeDir)) return null;
-            var dir = Path.Combine(exeDir, PortableDataDir);
+            var dir = PortableDataPathCandidate(exeDir);
+            if (dir is null) return null;
             Directory.CreateDirectory(dir);
             return dir;
         }
         catch { return null; }
     }
+
+    /// <summary>
+    /// Where portable mode keeps its state, without creating the folder. Use it for path
+    /// comparisons: an installed copy lives in Program Files, and a Data folder made there outside
+    /// portable mode is left behind by the MSI uninstall.
+    /// </summary>
+    public static string? PortableDataPathCandidate()
+    {
+        try { return PortableDataPathCandidate(AppContext.BaseDirectory); }
+        catch { return null; }
+    }
+
+    internal static string? PortableDataPathCandidate(string exeDir) =>
+        string.IsNullOrEmpty(exeDir) ? null : Path.Combine(exeDir, PortableDataDir);
 
     /// <summary>
     /// Creates portable.flag beside the exe. After the next launch the app writes state to

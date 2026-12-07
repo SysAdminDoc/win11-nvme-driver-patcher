@@ -44,4 +44,28 @@ public sealed class PortableModeServiceTests : IDisposable
         Assert.Equal(Path.Combine(_dir, "Data"), path);
         Assert.True(Directory.Exists(path));
     }
+
+    [Fact]
+    public void PortableDataPathCandidate_NamesTheFolderWithoutCreatingIt()
+    {
+        var path = PortableModeService.PortableDataPathCandidate(_dir);
+
+        Assert.Equal(Path.Combine(_dir, "Data"), path);
+        Assert.False(Directory.Exists(path));
+    }
+
+    [Fact]
+    public void RuntimeWorkingDirectoryCheck_LeavesNoDataFolderBesideTheExe()
+    {
+        // From 5.1.0 this check created Data\ beside the exe while only comparing paths, so every
+        // elevated run of an installed copy left an empty folder in Program Files and the MSI
+        // uninstall left the install folder behind (24H2 rig, 2026-12-07).
+        var data = Path.Combine(AppContext.BaseDirectory, "Data");
+        if (Directory.Exists(data) && !Directory.EnumerateFileSystemEntries(data).Any())
+            Directory.Delete(data);
+        Assert.False(Directory.Exists(data), "A non-empty Data folder sits beside the test exe; remove it and rerun.");
+
+        Assert.True(NVMeDriverPatcher.Models.AppConfig.IsRuntimeWorkingDirectory(data));
+        Assert.False(Directory.Exists(data));
+    }
 }
