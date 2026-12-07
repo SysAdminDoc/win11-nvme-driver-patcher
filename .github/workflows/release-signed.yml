@@ -5,7 +5,9 @@ name: Signed release build
 # and the MSI come from here. Checksums, the Intune/PowerShell/Chocolatey packages and the signed
 # update manifest are still made locally afterwards (scripts/Build-ReleaseArtifacts.ps1).
 # Signing waits until the SIGNPATH_* repository variables and the SIGNPATH_API_TOKEN secret exist;
-# before that, a run builds the same files unsigned.
+# before that, a run builds the same files unsigned. SIGNPATH_SIGNING_POLICY_SLUG picks the certificate:
+# test-signing (SignPath's test certificate) until the SignPath Foundation certificate is issued, then
+# release-signing.
 
 on:
   workflow_dispatch:
@@ -32,6 +34,9 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
       DOTNET_NOLOGO: '1'
       SIGN: ${{ inputs.sign && vars.SIGNPATH_ORGANIZATION_ID != '' }}
+      # test-signing uses SignPath's self-signed test certificate (no approval); release-signing uses the
+      # SignPath Foundation certificate and waits for a manual approval.
+      POLICY: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,9 +57,9 @@ jobs:
       - name: Release checks, publish and MSI
         id: build
         shell: pwsh
-        # A signed run is a release, so stale build rules stop it. An unsigned test run only warns.
+        # A release-signed run is a release, so stale build rules stop it. Unsigned and test-signed runs only warn.
         run: |
-          if ($env:SIGN -eq 'true') { ./scripts/Build-CiRelease.ps1 } else { ./scripts/Build-CiRelease.ps1 -AllowStaleRules }
+          if ($env:SIGN -eq 'true' -and $env:POLICY -ne 'test-signing') { ./scripts/Build-CiRelease.ps1 } else { ./scripts/Build-CiRelease.ps1 -AllowStaleRules }
 
       - name: Upload unsigned files
         id: upload-unsigned
@@ -86,18 +91,24 @@ jobs:
         run: |
           $files = @(Get-ChildItem -LiteralPath signed -File -Recurse | Where-Object Extension -in '.exe', '.msi')
           if ($files.Count -ne 9) { throw "Expected 9 signed files, found $($files.Count)" }
+          $testSigned = $env:POLICY -eq 'test-signing'
           foreach ($f in $files) {
             $sig = Get-AuthenticodeSignature -LiteralPath $f.FullName
-            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') {
+            if ($testSigned) {
+              # The test certificate is self-signed, so Windows can't chain it to a trusted root.
+              # Every file still has to carry it.
+              if (-not $sig.SignerCertificate) { throw "$($f.Name): not signed ($($sig.Status))" }
+            } elseif ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') {
               throw "$($f.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
             }
-            Write-Host "$($f.Name): signed by $($sig.SignerCertificate.Subject)"
+            Write-Host "$($f.Name): $($sig.Status), signed by $($sig.SignerCertificate.Subject)"
           }
 
       - name: Upload signed files
         if: env.SIGN == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-files-signed
+          # Test-signed files never ship, so they get their own name.
+          name: ${{ env.POLICY == 'test-signing' && 'release-files-test-signed' || 'release-files-signed' }}
           path: signed
           if-no-files-found: error
