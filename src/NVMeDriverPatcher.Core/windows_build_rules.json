@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updated": "2026-10-05",
+  "updated": "2026-12-07",
   "note": "Per-build expected enablement behavior for Microsoft's native NVMe driver on Windows client. First matching rule wins (rules are ordered most-specific first). 'expectedPath' values: registry-override | vivetool-fallback | none-known | official-optin. Microsoft changes this behavior out-of-band — update this file (an administrator-owned copy in %ProgramData%\\NVMePatcher\\State takes precedence over the bundled one).",
   "rules": [
     {
@@ -11,10 +11,10 @@
       "minUbr": 0,
       "maxUbr": 999999,
       "expectedPath": "official-optin",
-      "summary": "Windows Server 2025: native NVMe is an official, supported opt-in feature (GA after the October 2025 cumulative). Use Microsoft's documented enablement, not client-style overrides.",
+      "summary": "Windows Server 2025: native NVMe is an official, supported opt-in feature (GA after the October 2025 cumulative). Use Microsoft's documented enablement (its published registry value or the Group Policy MSI) rather than this tool's client overrides. Microsoft said in January 2026 that it's supported only on Server 2025 so far.",
       "sourceUrl": "https://techcommunity.microsoft.com/blog/windowsservernewsandbestpractices/announcing-native-nvme-in-windows-server-2025-ushering-in-a-new-era-of-storage-p/4477353",
       "confidence": "verified",
-      "lastReviewed": "2026-10-05"
+      "lastReviewed": "2026-12-07"
     },
     {
       "id": "26300-feature-flags-page",
@@ -24,10 +24,10 @@
       "minUbr": 0,
       "maxUbr": 999999,
       "expectedPath": "none-known",
-      "summary": "Build 26300.x is Windows 11 26H2, shipped as enablement package KB5121794 over the servicing branch 24H2 and 25H2 share and generally available since 2026-09-29. Higher builds are 26H1 (28000 series, an OEM-only ARM release with no Hotpatch) and Experimental-channel Insider trains. Experimental-channel Insiders get a native 'Feature flags' page (Settings > Windows Update > Windows Insider Program), confirmed in Microsoft's own release notes; a retail 26H2 PC outside the Insider program doesn't have it. If you have the page, check there first: Microsoft may expose native NVMe as an official toggle, which is preferable to these overrides. As of the 2026-10-05 review it isn't listed there, and the GenNvmeDisk compatible ID is still removed on these trains (ViVe issue 164), so the registry and ViVeTool routes don't bind the driver. Treat this tool as verify/monitor/rollback until an official toggle appears.",
+      "summary": "Build 26300.x is Windows 11 26H2, shipped as enablement package KB5121794 over the servicing branch 24H2 and 25H2 share and generally available since 2026-09-29. Higher builds are 26H1 (28000 series, an OEM-only ARM release with no Hotpatch) and Experimental-channel Insider trains. Experimental-channel Insiders get a native 'Feature flags' page (Settings > Windows Update > Windows Insider Program), confirmed in Microsoft's own release notes; a retail 26H2 PC outside the Insider program doesn't have it. If you have the page, check there first: Microsoft may expose native NVMe as an official toggle, which is preferable to these overrides. As of the 2026-12-07 review Microsoft hasn't documented one for Windows 11. A Microsoft engineer did say on 2026-10-25, in the comments under the Server 2025 announcement, that native NVMe is enabled in current Windows 11 Insider preview builds, and the published feature lists show the client flag 48613417 (NativeNVMeStackEnableForClientOS) on by default from Experimental build 29704 (source: https://github.com/phantomofearth/windows-velocity-feature-lists). An Insider PC may already be on nvmedisk without this tool, so check the driver status before changing anything. On 26300 itself nobody has shown a bind: one MyDigitalLife post (2026-10-30) from a 24H2 install moved to 26300.9818 says the three-value override set is in use there, with no driver evidence, and it's untested here. nvmedisk.inf on 26300.9974 still matches only the GenNvmeDisk ID, which stornvme stopped exposing from 26200.8524 (ViVe issue 164), so the registry and ViVeTool routes aren't expected to bind the driver. Treat this tool as verify/monitor/rollback until an official toggle or a confirmed route appears.",
       "sourceUrl": "https://learn.microsoft.com/en-us/windows-insider/release-notes/experimental/preview-build-26300-9032",
       "confidence": "community-reported",
-      "lastReviewed": "2026-10-05"
+      "lastReviewed": "2026-12-07"
     },
     {
       "id": "post-26200-trains-bind-blocked",
@@ -37,10 +37,10 @@
       "minUbr": 0,
       "maxUbr": 999999,
       "expectedPath": "none-known",
-      "summary": "Builds 26201-26299 (builds from 26300 up match the 26300 rule first) inherit the GenNvmeDisk compatible-ID removal, so no working enablement path is known. Candidate probe 48613417 (NativeNVMeStackEnableForClientOS) is untested on this branch; source: https://github.com/phantomofearth/windows-velocity-feature-lists. Applying it remains gated behind live validation. Wait for Microsoft's official client rollout.",
+      "summary": "Builds 26201-26299 (builds from 26300 up match the 26300 rule first) inherit the GenNvmeDisk compatible-ID removal, so no working enablement path is known. Candidate probe 48613417 (NativeNVMeStackEnableForClientOS) is untested on this branch, and it shows up only in the rs_prerelease and br_release feature lists, not the ge_prerelease lists these builds come from (source: https://github.com/phantomofearth/windows-velocity-feature-lists). Applying it remains gated behind live validation. Wait for Microsoft's official client rollout.",
       "sourceUrl": "https://github.com/thebookisclosed/ViVe/issues/164",
       "confidence": "community-reported",
-      "lastReviewed": "2026-10-05"
+      "lastReviewed": "2026-12-07"
     },
     {
       "id": "26200-bind-blocked",
@@ -50,10 +50,10 @@
       "minUbr": 8524,
       "maxUbr": 999999,
       "expectedPath": "none-known",
-      "summary": "Evidenced on Insider 26200.8524 (ViVe issue 164): stornvme stopped exposing the GenNvmeDisk compatible ID, so nvmedisk.inf can't match and both the registry and ViVeTool routes set flags that have no effect. Retail 25H2 UBRs above 8524 have no exact sourced evidence either way, so they stay verify/monitor/rollback. Candidate probe 48613417 (NativeNVMeStackEnableForClientOS) is untested on this branch; source: https://github.com/phantomofearth/windows-velocity-feature-lists. Applying it remains gated behind live validation. No working enablement path is known; wait for Microsoft's official client rollout.",
+      "summary": "Evidenced on Insider 26200.8524 (ViVe issue 164): stornvme stopped exposing the GenNvmeDisk compatible ID, so nvmedisk.inf can't match and both the registry and ViVeTool routes set flags that have no effect. Retail 25H2 UBRs above 8524 have no exact sourced evidence either way, so they stay verify/monitor/rollback. Two single-author reports (revoconner, and St1ckyNew on 26200.9168) have a per-controller StorPort value, EnableNVMeInterface, binding nvmedisk without any feature flags. That's untested here, and this tool reads the value but never writes it. Candidate probe 48613417 (NativeNVMeStackEnableForClientOS) is untested on this branch, and it shows up only in the rs_prerelease and br_release feature lists, not the ge_prerelease lists 25H2 comes from (source: https://github.com/phantomofearth/windows-velocity-feature-lists). Applying it remains gated behind live validation. No feature-flag route is known to work. Wait for Microsoft's official client rollout.",
       "sourceUrl": "https://github.com/thebookisclosed/ViVe/issues/164",
       "confidence": "community-reported",
-      "lastReviewed": "2026-10-05"
+      "lastReviewed": "2026-12-07"
     },
     {
       "id": "25h2-vivetool-new-ids",
@@ -64,10 +64,10 @@
       "maxUbr": 8523,
       "expectedPath": "vivetool-fallback",
       "fallbackSet": "native-nvme-stack-25h2",
-      "summary": "25H2 (26200.x before .8524): the registry override is neutered, and the FeatureStore fallback applies 55369237 + 48433719 (49453572 is Always Enabled and probe-only). One forum report also has 60786016 + 48433719 binding on 26200.8116/.8117; this set doesn't use it.",
+      "summary": "25H2 (26200.x before .8524): the registry override is neutered, and the FeatureStore fallback applies 55369237 + 48433719 (49453572 is Always Enabled and probe-only). A MyDigitalLife report (post 201 of the native NVMe thread) also has 60786016 + 48433719 binding on 26200.8116/.8117; this set doesn't use it.",
       "sourceUrl": "https://www.elevenforum.com/t/windows-11-25h2-nvmedisk-sys-driver-support.46678/",
       "confidence": "community-reported",
-      "lastReviewed": "2026-10-05"
+      "lastReviewed": "2026-12-07"
     },
     {
       "id": "24h2-26100-8106-fallback",
@@ -81,7 +81,7 @@
       "summary": "Windows 11 build 26100.8106 is where the original FeatureManagement override set stopped binding, while the FeatureStore fallback was reported working. A newer three-value override set has since been reported binding on 26100.8457 and 26100.9550 (see the 24H2 rule below). This exact rule must not be extrapolated to adjacent UBRs.",
       "sourceUrl": "https://forums.mydigitallife.net/threads/discussion-windows-11-26x00-native-nvme-driver-discussion.89933/page-10",
       "confidence": "community-verified",
-      "lastReviewed": "2026-10-05"
+      "lastReviewed": "2026-12-07"
     },
     {
       "id": "24h2-client-unverified",
@@ -94,7 +94,7 @@
       "summary": "No Microsoft client matrix covers 24H2, and no exact rule is sourced for this build/UBR. Forum reports have overrides 3244671118 + 1853569164 + 156965516 binding nvmedisk on 26100.8457 and 26100.9550. A test install of 26100.9550 confirmed the bind and showed the costs: Windows deletes the 735209102 override at boot, binding needed all three values, and 156965516 makes DISM /ScanHealth report component store corruption while it's set (SFC stays clean, and the report clears once the value is removed). Verify, monitor, or roll back only; don't extrapolate from 26100.8106.",
       "sourceUrl": "https://forums.mydigitallife.net/threads/discussion-windows-11-26x00-native-nvme-driver-discussion.89933/page-11",
       "confidence": "conservative-default",
-      "lastReviewed": "2026-10-05"
+      "lastReviewed": "2026-12-07"
     },
     {
       "id": "pre-24h2",
@@ -107,7 +107,7 @@
       "summary": "Pre-24H2 client builds have no sourced working enablement interval and may lack complete native NVMe components. The tool is verify/monitor/rollback-only; writing override keys is not evidence that the driver can bind.",
       "sourceUrl": "https://techcommunity.microsoft.com/blog/windowsservernewsandbestpractices/announcing-native-nvme-in-windows-server-2025-ushering-in-a-new-era-of-storage-p/4477353",
       "confidence": "conservative-default",
-      "lastReviewed": "2026-10-05"
+      "lastReviewed": "2026-12-07"
     }
   ]
 }
