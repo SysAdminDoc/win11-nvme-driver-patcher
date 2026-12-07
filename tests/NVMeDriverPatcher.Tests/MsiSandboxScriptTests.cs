@@ -35,20 +35,22 @@ public sealed class MsiSandboxScriptTests
     }
 
     [Fact]
-    public void Guest_WalksInstallCheckUninstallAndResidueInOrder()
+    public void Guest_WalksInstallCheckRepairUninstallAndResidueInOrder()
     {
         var script = Script();
         var steps = new[]
         {
-            "Invoke-Step 'install' $msiexec @('/i'",
-            "'/qn'",
-            "ADDLOCAL=ALL",
-            "NVMeDriverPatcher.Watchdog.exe",           // Program Files content
-            "Get-Service -Name $serviceName",           // service registered
+            "$installArgs = @('/i', $msiPath, '/qn', '/norestart'",
+            "$installArgs += 'ADDLOCAL=ALL'",           // a first install turns the watchdog feature on
+            "Invoke-Step 'install' $msiexec $installArgs",
+            "Test-InstalledLayout 'install'",           // Program Files content, service running
             "Invoke-Step 'cli-version' $cliExe @('version')",
             "Invoke-Step 'register-tasks'",
             "task-present",                             // scheduled tasks exist
             "Invoke-Step 'unregister-tasks'",
+            "Invoke-Step 'repair' $msiexec @('/fomus'",
+            "repair-restored",                          // the files taken away are back
+            "Test-InstalledLayout 'repair'",
             "Invoke-Step 'uninstall' $msiexec @('/x'",
             "residue-check",                            // nothing left
         };

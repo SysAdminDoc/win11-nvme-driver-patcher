@@ -1,14 +1,18 @@
 # Test-MsiSandbox.ps1
 # Destructive packaging smoke isolated in Windows Sandbox: installs the built MSI quietly, checks
-# Program Files, the watchdog service and the scheduled tasks, runs the installed CLI, uninstalls,
-# and rejects anything left behind. Nothing touches the host: the MSI folder is mapped read-only
-# and the guest powers off when it finishes.
+# Program Files, the running watchdog service and the scheduled tasks, runs the installed CLI,
+# repairs an install with files taken away, uninstalls, and rejects anything left behind. With
+# -UpgradeFromMsiPath it puts an older release on first and installs the built MSI over it, which
+# is the route most users take. Nothing touches the host: the MSI folder is mapped read-only and
+# the guest powers off when it finishes.
 #
 # Needs an x64 Windows 11 host (Pro, Enterprise or Education) with the Windows Sandbox feature
 # turned on (Containers-DisposableClientVM). Without it the script fails fast with a message.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string]$MsiPath,
+    # An older release's MSI. When given, the guest installs it first and upgrades over it.
+    [string]$UpgradeFromMsiPath,
     [ValidateRange(120, 1800)] [int]$TimeoutSeconds = 900
 )
 
@@ -30,6 +34,15 @@ if ([IO.Path]::GetExtension($msi) -ne '.msi') { throw "MsiPath must point at an 
 $msiName = [IO.Path]::GetFileName($msi)
 $expectedVersion = ''
 if ($msiName -match '^NVMeDriverPatcher-(?<v>\d+\.\d+\.\d+)\.msi$') { $expectedVersion = $Matches['v'] }
+
+$previousMsi = ''
+$previousMsiName = ''
+if ($UpgradeFromMsiPath) {
+    $previousMsi = (Resolve-Path -LiteralPath $UpgradeFromMsiPath).Path
+    if ([IO.Path]::GetExtension($previousMsi) -ne '.msi') { throw "UpgradeFromMsiPath must point at an .msi file: $previousMsi" }
+    $previousMsiName = [IO.Path]::GetFileName($previousMsi)
+    if ($previousMsiName -eq $msiName) { throw "The MSI to upgrade from has the same file name as the MSI under test: $msiName" }
+}
 
 $workspace = Join-Path $env:TEMP "NVMeDriverPatcher.MsiSmoke.$([Guid]::NewGuid().ToString('N'))"
 $inputDir = Join-Path $workspace 'input'
@@ -75,30 +88,64 @@ function Invoke-Step {
     return $output
 }
 
-try {
-    New-Item -ItemType Directory -Path $outRoot -Force | Out-Null
-    $msiFile = Get-ChildItem -LiteralPath $inputRoot -Filter '*.msi' -File | Select-Object -First 1
-    if (-not $msiFile) { throw 'No MSI was mapped into the sandbox.' }
-    if (Test-Path -LiteralPath $installDir) { throw 'The clean sandbox already has an install folder.' }
-
-    # ADDLOCAL=ALL turns on the opt-in watchdog service feature too (3010 = reboot wanted, fine).
-    Invoke-Step 'install' $msiexec @('/i', $msiFile.FullName, '/qn', '/norestart', 'ADDLOCAL=ALL', '/l*v', (Join-Path $outRoot 'install.log')) @(0, 3010) | Out-Null
-
+# The four programs are in Program Files and the watchdog service is up. $What names the step
+# ("install", "repair") in the result and in the failure text.
+function Test-InstalledLayout {
+    param([string]$What)
     foreach ($file in 'NVMeDriverPatcher.exe', 'NVMeDriverPatcher.Cli.exe', 'NVMeDriverPatcher.Tray.exe', 'NVMeDriverPatcher.Watchdog.exe') {
         if (-not (Test-Path -LiteralPath (Join-Path $installDir $file) -PathType Leaf)) {
-            throw "Program Files is missing $file after install."
+            throw "Program Files is missing $file after $What."
         }
     }
-    Write-Step 'program-files' 0 $installDir
+    Write-Step "program-files $What" 0 $installDir
 
     $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
-    if (-not $service) { throw 'The watchdog service was not registered by the install.' }
-    Write-Step 'service-registered' 0 ("{0} {1}" -f $service.Name, $service.Status)
+    if (-not $service) { throw "The watchdog service is not registered after $What." }
+    # The MSI starts the service and waits for it, so anything but Running means it died since.
+    if ($service.Status -ne 'Running') { throw "The watchdog service is $($service.Status) after $What." }
+    Write-Step "service-running $What" 0 ("{0} {1}" -f $service.Name, $service.Status)
+}
+
+try {
+    New-Item -ItemType Directory -Path $outRoot -Force | Out-Null
+    $msiPath = Join-Path $inputRoot $msiName
+    if (-not (Test-Path -LiteralPath $msiPath -PathType Leaf)) { throw 'No MSI was mapped into the sandbox.' }
+    if (Test-Path -LiteralPath $installDir) { throw 'The clean sandbox already has an install folder.' }
+
+    $installArgs = @('/i', $msiPath, '/qn', '/norestart', '/l*v', (Join-Path $outRoot 'install.log'))
+    if ($previousMsiName) {
+        # Upgrade route: the older release goes on first, with every feature.
+        $previousMsiPath = Join-Path $inputRoot $previousMsiName
+        if (-not (Test-Path -LiteralPath $previousMsiPath -PathType Leaf)) { throw 'The MSI to upgrade from was not mapped into the sandbox.' }
+        Invoke-Step 'install-previous' $msiexec @('/i', $previousMsiPath, '/qn', '/norestart', 'ADDLOCAL=ALL', '/l*v', (Join-Path $outRoot 'install-previous.log')) @(0, 3010) | Out-Null
+        Test-InstalledLayout 'install-previous'
+        Invoke-Step 'cli-version-previous' $cliExe @('version') | Out-Null
+        # The upgrade asks for no features: it has to carry the old install's features over
+        # by itself, the opt-in watchdog service included.
+    }
+    else {
+        # ADDLOCAL=ALL turns on the opt-in watchdog service feature too.
+        $installArgs += 'ADDLOCAL=ALL'
+    }
+
+    # 3010 = reboot wanted, fine.
+    Invoke-Step 'install' $msiexec $installArgs @(0, 3010) | Out-Null
+    Test-InstalledLayout 'install'
 
     $version = Invoke-Step 'cli-version' $cliExe @('version')
     if ($version -notmatch 'NVMe Driver Patcher CLI v\d+\.\d+\.\d+') { throw "Installed CLI answered unexpectedly: $version" }
     if ($expectedVersion -and $version -notmatch [regex]::Escape("v$expectedVersion")) {
         throw "Installed CLI reports '$version', expected v$expectedVersion."
+    }
+
+    if ($previousMsiName) {
+        # An upgrade that didn't remove the old release leaves two entries in Apps and two sets of files.
+        $products = @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall' |
+            ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath } |
+            Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'NVMe Driver Patcher' })
+        $productVersions = ($products | ForEach-Object { $_.DisplayVersion }) -join ', '
+        if ($products.Count -ne 1) { throw "Expected one installed product after the upgrade, found $($products.Count) ($productVersions)." }
+        Write-Step 'upgrade-single-product' 0 $productVersions
     }
 
     # The MSI doesn't register the scheduled tasks; the CLI does, so prove that route end to end.
@@ -108,7 +155,22 @@ try {
     }
     Invoke-Step 'unregister-tasks' $cliExe @('unregister-tasks') | Out-Null
 
-    Invoke-Step 'uninstall' $msiexec @('/x', $msiFile.FullName, '/qn', '/norestart', '/l*v', (Join-Path $outRoot 'uninstall.log')) @(0, 3010) | Out-Null
+    # Repair, the way Apps > Modify > Repair runs it (/fomus). The service is stopped first so the
+    # files it holds open can go: the CLI, a data file and two of the libraries beside the programs
+    # (there are none in a single-file layout). The repair has to put every one back and leave the
+    # service running again.
+    Stop-Service -Name $serviceName -Force
+    $removed = @($cliExe, (Join-Path $installDir 'compat.json'))
+    $removed += @(Get-ChildItem -LiteralPath $installDir -Filter '*.dll' -File | Sort-Object Name | Select-Object -First 2 | ForEach-Object { $_.FullName })
+    foreach ($path in $removed) { Remove-Item -LiteralPath $path -Force }
+    Invoke-Step 'repair' $msiexec @('/fomus', $msiPath, '/qn', '/norestart', '/l*v', (Join-Path $outRoot 'repair.log')) @(0, 3010) | Out-Null
+    $notRestored = @($removed | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Leaf) })
+    if ($notRestored.Count -gt 0) { throw "Repair did not put back: $($notRestored -join ', ')" }
+    Write-Step 'repair-restored' 0 (($removed | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')
+    Test-InstalledLayout 'repair'
+    Invoke-Step 'cli-version-repaired' $cliExe @('version') | Out-Null
+
+    Invoke-Step 'uninstall' $msiexec @('/x', $msiPath, '/qn', '/norestart', '/l*v', (Join-Path $outRoot 'uninstall.log')) @(0, 3010) | Out-Null
 
     $residue = @()
     if (Test-Path -LiteralPath $installDir) { $residue += $installDir }
@@ -135,7 +197,12 @@ finally {
 
 try {
     Copy-Item -LiteralPath $msi -Destination (Join-Path $inputDir $msiName)
-    $bootstrap = "`$expectedVersion = '$expectedVersion'`r`n" + $bootstrapBody
+    if ($previousMsi) { Copy-Item -LiteralPath $previousMsi -Destination (Join-Path $inputDir $previousMsiName) }
+    # MSI file names can hold an apostrophe; double it for the single-quoted guest strings.
+    $bootstrap = "`$expectedVersion = '$expectedVersion'`r`n" +
+        "`$msiName = '$($msiName -replace "'", "''")'`r`n" +
+        "`$previousMsiName = '$($previousMsiName -replace "'", "''")'`r`n" +
+        $bootstrapBody
     Set-Content -LiteralPath (Join-Path $guestDir 'bootstrap.ps1') -Value $bootstrap -Encoding UTF8
 
     $escapedInput = [System.Security.SecurityElement]::Escape($inputDir)
@@ -183,7 +250,8 @@ try {
         $steps = $result.Steps | ForEach-Object { "$($_.Name)=$($_.ExitCode)" }
         throw "Windows Sandbox MSI smoke failed: $($result.Error) (steps: $($steps -join ', '))"
     }
-    Write-Host 'Windows Sandbox MSI smoke passed: install, installed CLI version, scheduled tasks, uninstall, and no files, service or task left behind.' -ForegroundColor Green
+    $route = if ($previousMsi) { "upgrade over $previousMsiName" } else { 'install' }
+    Write-Host "Windows Sandbox MSI smoke passed: $route, running watchdog service, installed CLI version, scheduled tasks, repair, uninstall, and no files, service or task left behind." -ForegroundColor Green
 }
 finally {
     try { Remove-Item -LiteralPath $workspace -Recurse -Force -ErrorAction SilentlyContinue } catch { }
