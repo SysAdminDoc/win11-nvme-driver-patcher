@@ -6,7 +6,7 @@ Actionable work only. Historical and completed roadmap material is archived in C
 
 ### P1
 
-- **Finish a release from the signed files.** `Build-ReleaseArtifacts.ps1` should take the nine files the `release-signed.yml` run signed (a `-SignedArtifactDir` switch) instead of publishing its own, then make the checksums, the Intune, PowerShell and Chocolatey packages and the signed update manifest from them as it does now. `scripts/Build-CiRelease.ps1` copies the release checks, publish matrix and WiX arguments from it, so move those into one shared place in the same change. It waits for the uncommitted changes already sitting in that script to land first.
+- **Prove the deep signing of the MSI's DLLs.** `packaging/signpath/release.xml` now also signs the five project DLLs inside the MSI (the MSI installs launcher exes beside their code DLLs since the shared-runtime change). Paste it into the SignPath project's "Release files" artifact configuration, run `release-signed.yml` with the `test-signing` policy, download `release-files-test-signed` and finish it locally with `Build-ReleaseArtifacts.ps1 -SignedArtifactDir <folder> -AllowTestSigned`, which unpacks the MSI and fails if any of the project's own exes or DLLs inside it is unsigned.
 
 ## Audit Findings — 2026-08-10
 

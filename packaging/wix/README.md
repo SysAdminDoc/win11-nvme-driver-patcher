@@ -2,7 +2,7 @@
 
 Produces a per-machine MSI installer for NVMe Driver Patcher with four features:
 
-- **Main**: GUI exe, CLI exe, the shipped data files (`compat.json`, `windows_build_rules.json`, `feature_ids.json`), icon, Start Menu shortcut. The exes also carry built-in copies of those files, so a bare exe download still has them.
+- **Main**: GUI exe, CLI exe, the shipped data files (`compat.json`, `windows_build_rules.json`, `feature_ids.json`), icon, Start Menu shortcut. The exes also carry built-in copies of those files, so a bare exe download still has them. All four apps run on one shared copy of the .NET runtime installed beside them, so nothing extra needs installing. That took the MSI from 212 MB in 5.6.0, when each app carried its own runtime, to 75 MB.
 - **TrayAgent**: non-admin status tray (drops `NVMeDriverPatcher.Tray.exe`)
 - **AdmxTemplates**: ADMX + ADML into the install dir. To activate the policies, install them into the local policy store with the CLI (no manual copy needed):
 
@@ -37,36 +37,57 @@ dotnet wix extension add WixToolset.Util.wixext/5.0.2
 
 ## Build
 
-Use the local release builder (`scripts/Build-ReleaseArtifacts.ps1`) which publishes x64 and ARM64
-binaries, builds the MSI, and generates checksums in a single pass:
+Use the local release builder (`scripts/Build-ReleaseArtifacts.ps1`). It publishes the x64 and ARM64
+portable exes, builds the MSI and writes the checksums in one pass:
 
 ```powershell
-.\scripts\Build-ReleaseArtifacts.ps1 -Version 5.1.0
+.\scripts\Build-ReleaseArtifacts.ps1
 ```
 
-Or build the MSI manually:
+The MSI doesn't install the portable exes. Each portable exe carries its own copy of the .NET runtime, so
+the builder publishes the four apps a second time, self-contained but not single-file, and merges them into
+`publish\msi-input` with one shared runtime. A file two apps both ship has to be identical, with one
+exception the .NET SDK makes inside a single app too: the GUI and the Tray Agent run on the Windows Desktop
+runtime, which carries its own, newer copies of six files the console apps also ship (`WindowsBase.dll`,
+`System.Drawing.dll`, `Microsoft.VisualBasic.dll`, `System.CodeDom.dll` and the two
+`System.Diagnostics.EventLog` files). The builder keeps those copies, prints each choice, and stops on any
+other difference. That code lives in `scripts\ReleaseBuild.Common.ps1`, which `scripts\Build-CiRelease.ps1`
+(the GitHub runner half of a signed release) uses too.
+
+To build only the MSI from a merged folder:
 
 ```powershell
-# 1. Publish the four projects to a staging folder
-dotnet publish src\NVMeDriverPatcher\NVMeDriverPatcher.csproj -c Release -r win-x64 --self-contained -o build\publish
-dotnet publish src\NVMeDriverPatcher.Cli\NVMeDriverPatcher.Cli.csproj -c Release -r win-x64 --self-contained -o build\publish
-dotnet publish src\NVMeDriverPatcher.Tray\NVMeDriverPatcher.Tray.csproj -c Release -r win-x64 --self-contained -o build\publish
-dotnet publish src\NVMeDriverPatcher.Watchdog\NVMeDriverPatcher.Watchdog.csproj -c Release -r win-x64 --self-contained -o build\publish
-
-# 2. Copy the app icon next to the published exes (wxs references it there)
-Copy-Item src\NVMeDriverPatcher\nvme.ico build\publish\icon.ico -Force
-
-# 3. Build the MSI (‑loc supplies the en-US string contract; License.rtf resolves beside the wxs)
-wix build packaging\wix\NVMeDriverPatcher.wxs `
-  -d PublishDir="$(Resolve-Path build\publish)" `
+Copy-Item src\NVMeDriverPatcher\nvme.ico publish\msi-input\icon.ico -Force
+wix build -arch x64 packaging\wix\NVMeDriverPatcher.wxs `
+  -d PublishDir="$(Resolve-Path publish\msi-input)" `
   -d ProjectRoot="$(Resolve-Path .)" `
   -loc packaging\wix\en-US.wxl `
+  -bindpath packaging\wix `
   -ext WixToolset.UI.wixext `
   -ext WixToolset.Util.wixext `
-  -out build\NVMeDriverPatcher-<version>.msi
+  -out publish\NVMeDriverPatcher-<version>.msi
 ```
+
+`-arch x64` matters. WiX builds an x86 package without it, and Windows then writes the HKLM values under
+WOW6432Node, where the PowerShell module and the Intune detection script never look.
+
+`scripts\Test-MsiSandbox.ps1 -MsiPath <msi> [-UpgradeFromMsiPath <older msi>]` installs the package in
+Windows Sandbox, checks the files, the watchdog service, the CLI and the scheduled tasks, repairs it after
+deleting a few files, uninstalls it and looks for leftovers. With `-UpgradeFromMsiPath` it installs the older
+MSI first and checks the upgrade leaves a single product behind.
 
 ## Signing
 
-Not applicable. This project ships **unsigned**. Do not code-sign the MSI or its payload. If
-SmartScreen warns, choose "More info → Run anyway"; installation does not require a signature.
+Releases are signed through SignPath Foundation. `.github/workflows/release-signed.yml` builds the eight
+exes and the MSI on a GitHub runner, and one signing request (`packaging\signpath\release.xml`) signs them
+along with the project's own exes and DLLs inside the MSI. The release is then finished locally from
+those files:
+
+```powershell
+.\scripts\Build-ReleaseArtifacts.ps1 -SignedArtifactDir <folder with the nine signed files>
+```
+
+That checks every signature (SignPath Foundation's certificate), product name and version, including the
+signed files inside the MSI, and then makes the checksums, the Intune, PowerShell and Chocolatey packages
+and the signed update manifest from them. `-AllowTestSigned` runs the same steps on files signed with
+SignPath's test certificate, as a rehearsal. Those files never ship.

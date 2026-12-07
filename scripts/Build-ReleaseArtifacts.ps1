@@ -7,11 +7,138 @@ param(
     [string]$Configuration = 'Release',
     [string]$RepoRoot,
     [switch]$NoClean,
-    [switch]$SkipMsi
+    [switch]$SkipMsi,
+    # Finish a release from the nine files a release-signed.yml run signed (the eight executables and
+    # the MSI, as downloaded from its release-files-signed artifact) instead of publishing them here.
+    [string]$SignedArtifactDir,
+    # Rehearsal with SignPath's self-signed test certificate (release-files-test-signed): any signer
+    # is accepted. A release never passes this.
+    [switch]$AllowTestSigned
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = if ($RepoRoot) { (Resolve-Path $RepoRoot).Path } else { (Resolve-Path (Join-Path $PSScriptRoot '..')).Path }
+# The release checks, the publish matrix and the MSI steps are shared with Build-CiRelease.ps1.
+. (Join-Path $PSScriptRoot 'ReleaseBuild.Common.ps1')
+if ($SignedArtifactDir -and $SkipMsi) { throw '-SkipMsi does not apply to -SignedArtifactDir: a signed release always carries its MSI.' }
+if ($AllowTestSigned -and -not $SignedArtifactDir) { throw '-AllowTestSigned only applies together with -SignedArtifactDir.' }
+
+function Add-SignatureProblem {
+    param(
+        [Parameter(Mandatory)] [string]$Path,
+        [Parameter(Mandatory)] [string]$Label,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [System.Collections.Generic.List[string]]$Problems
+    )
+
+    $signature = Get-AuthenticodeSignature -LiteralPath $Path
+    if ($AllowTestSigned) {
+        # SignPath's test certificate is self-signed, so Windows can't chain it to a trusted root.
+        # Every file still has to carry it.
+        if (-not $signature.SignerCertificate) { $Problems.Add("${Label}: not signed ($($signature.Status))") }
+    }
+    elseif ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'SignPath Foundation') {
+        $Problems.Add("${Label}: $($signature.Status), signed by '$($signature.SignerCertificate.Subject)'")
+    }
+}
+
+function Get-MsiProductVersion {
+    param([Parameter(Mandatory)] [string]$Path)
+
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $database = $null
+    $view = $null
+    try {
+        $database = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, @($Path, 0))
+        $view = $database.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $database,
+            @('SELECT `Value` FROM `Property` WHERE `Property` = ''ProductVersion'''))
+        [void]$view.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $view, $null)
+        $record = $view.GetType().InvokeMember('Fetch', 'InvokeMethod', $null, $view, $null)
+        if (-not $record) { return $null }
+        return $record.GetType().InvokeMember('StringData', 'GetProperty', $null, $record, @(1))
+    }
+    finally {
+        if ($view) {
+            [void]$view.GetType().InvokeMember('Close', 'InvokeMethod', $null, $view, $null)
+            [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($view)
+        }
+        if ($database) { [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($database) }
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer)
+    }
+}
+
+# Checks the nine signed files and puts each where packaging/release-artifacts.json expects it: the
+# signature (SignPath Foundation's certificate, or any signer on a test-signed rehearsal), the
+# product name and version SignPath signed for, and the signature on every one of the project's
+# own executables and DLLs inside the MSI.
+function Import-SignedReleaseFiles {
+    param(
+        [Parameter(Mandatory)] [string]$SourceDir,
+        [Parameter(Mandatory)] [string]$ReleaseVersion
+    )
+
+    if (-not (Test-Path -LiteralPath $SourceDir -PathType Container)) { throw "Signed artifact folder '$SourceDir' does not exist." }
+    $sourceRoot = (Resolve-Path -LiteralPath $SourceDir).Path
+    $msiName = "NVMeDriverPatcher-$ReleaseVersion.msi"
+    $destinations = @{ $msiName = "publish/$msiName" }
+    foreach ($entry in Get-ReleaseMatrix) { $destinations[$entry.Asset] = $entry.ContractPath }
+
+    $found = @(Get-ChildItem -LiteralPath $sourceRoot -Recurse -File | Where-Object { $_.Extension -in '.exe', '.msi' })
+    $names = @($found | ForEach-Object { $_.Name })
+    $missing = @($destinations.Keys | Where-Object { $names -notcontains $_ })
+    $unexpected = @($names | Where-Object { -not $destinations.ContainsKey($_) })
+    $duplicated = @($names | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+    if ($missing.Count -or $unexpected.Count -or $duplicated.Count) {
+        throw ("{0} has to hold exactly the nine signed release files. Missing: {1}. Unexpected: {2}. Twice: {3}." -f
+            $sourceRoot, ($missing -join ', '), ($unexpected -join ', '), ($duplicated -join ', '))
+    }
+
+    $problems = New-Object System.Collections.Generic.List[string]
+    foreach ($file in $found) {
+        Add-SignatureProblem -Path $file.FullName -Label $file.Name -Problems $problems
+        if ($file.Extension -eq '.exe') {
+            $info = $file.VersionInfo
+            if ($info.ProductName -ne 'NVMe Driver Patcher' -or $info.ProductVersion -ne $ReleaseVersion) {
+                $problems.Add("$($file.Name): product '$($info.ProductName)' '$($info.ProductVersion)', expected 'NVMe Driver Patcher' '$ReleaseVersion'")
+            }
+        }
+    }
+
+    $msi = $found | Where-Object { $_.Name -eq $msiName }
+    $msiVersion = [string](Get-MsiProductVersion $msi.FullName)
+    if ($msiVersion -notin @($ReleaseVersion, "$ReleaseVersion.0")) {
+        $problems.Add("${msiName}: ProductVersion '$msiVersion', expected $ReleaseVersion")
+    }
+
+    # An administrative install unpacks the MSI's files into a folder without installing anything.
+    $unpacked = Join-Path ([IO.Path]::GetTempPath()) ("nvme-signed-msi-{0}" -f [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $unpacked | Out-Null
+    try {
+        $msiexec = Join-Path $env:WINDIR 'System32\msiexec.exe'
+        $adminLog = Join-Path $unpacked 'admin-install.log'
+        $process = Start-Process -FilePath $msiexec -Wait -PassThru -WindowStyle Hidden -ArgumentList @(
+            '/a', ('"{0}"' -f $msi.FullName), '/qn', ('TARGETDIR="{0}"' -f (Join-Path $unpacked 'files')), '/l*v', ('"{0}"' -f $adminLog))
+        if ($process.ExitCode -ne 0) { throw "Unpacking $msiName with msiexec /a failed with exit code $($process.ExitCode); see $adminLog." }
+        $ownFiles = @(Get-ChildItem -LiteralPath (Join-Path $unpacked 'files') -Recurse -File |
+            Where-Object { $_.Name -like 'NVMeDriverPatcher*' -and $_.Extension -in '.exe', '.dll' })
+        foreach ($exeName in 'NVMeDriverPatcher.exe', 'NVMeDriverPatcher.Cli.exe', 'NVMeDriverPatcher.Tray.exe', 'NVMeDriverPatcher.Watchdog.exe') {
+            if (@($ownFiles | Where-Object { $_.Name -eq $exeName }).Count -ne 1) { $problems.Add("${msiName}: holds no single $exeName") }
+        }
+        foreach ($inner in $ownFiles) { Add-SignatureProblem -Path $inner.FullName -Label "$msiName > $($inner.Name)" -Problems $problems }
+        Write-Host ("Signed files inside {0}: {1}" -f $msiName, (($ownFiles | ForEach-Object { $_.Name } | Sort-Object) -join ', '))
+    }
+    finally {
+        Remove-Item -LiteralPath $unpacked -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    if ($problems.Count) { throw "The signed files can't be released:`n$($problems -join "`n")" }
+
+    foreach ($file in $found) {
+        $target = Join-Path $repoRoot $destinations[$file.Name]
+        New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
+        Copy-Item -LiteralPath $file.FullName -Destination $target -Force
+        Write-Host ("{0} -> {1}" -f $file.Name, $destinations[$file.Name])
+    }
+}
 
 $minimumSdk = [Version]'10.0.401'
 $dotnetPath = $null
@@ -35,20 +162,9 @@ if (-not (Test-Path -LiteralPath $powerShellPath -PathType Leaf)) {
     throw "Windows PowerShell was not found at '$powerShellPath'."
 }
 
-& (Join-Path $PSScriptRoot 'Validate-LegacyPowerShellBoundary.ps1') `
-    -ScriptPath (Join-Path $repoRoot 'NVMe_Driver_Patcher.ps1')
+Invoke-ReleaseChecks -RepoRoot $repoRoot -DotnetPath $dotnetPath -PowerShellPath $powerShellPath
 
-# Every bundled build rule carries the same review date, so the whole ruleset expires on one day and
-# apply silently becomes verify/rollback-only on every build. Fail the release here rather than let
-# that reach users: re-verify each rule against its sourceUrl, then refresh the dates.
-& (Join-Path $PSScriptRoot 'Validate-BuildRulesFreshness.ps1') -RepoRoot $repoRoot `
-    -FeatureIdsPath (Join-Path $repoRoot 'src\NVMeDriverPatcher.Core\feature_ids.json')
-if ($LASTEXITCODE -ne 0) { throw 'Bundled windows_build_rules.json is stale or about to go stale; refusing to build a release.' }
-
-if ([string]::IsNullOrWhiteSpace($Version)) {
-    [xml]$props = Get-Content -Raw (Join-Path $repoRoot 'Directory.Build.props')
-    $Version = [string]$props.Project.PropertyGroup.VersionPrefix
-}
+if ([string]::IsNullOrWhiteSpace($Version)) { $Version = Get-ReleaseVersion $repoRoot }
 $Version = $Version.TrimStart('v')
 
 $publishRoot = Join-Path $repoRoot 'publish'
@@ -61,126 +177,24 @@ if (-not $NoClean -and (Test-Path -LiteralPath $publishRoot)) {
 }
 New-Item -ItemType Directory -Path $publishRoot -Force | Out-Null
 
-function Invoke-Checked {
-    param([Parameter(Mandatory)] [string]$FilePath, [string[]]$Arguments = @())
-    Write-Host ("+ {0} {1}" -f $FilePath, ($Arguments -join ' '))
-    & $FilePath @Arguments
-    if ($LASTEXITCODE -ne 0) { throw "$FilePath exited with $LASTEXITCODE" }
+if ($SignedArtifactDir) {
+    Import-SignedReleaseFiles -SourceDir $SignedArtifactDir -ReleaseVersion $Version
 }
-
-# Run the repository-wide NuGet audit before any per-RID publish. Directory.Build.props makes
-# NU1900-NU1904 errors, but keep the audit properties explicit here so a release cannot silently
-# inherit a caller's reduced audit mode or severity.
-Invoke-Checked $dotnetPath @(
-    'restore',
-    (Join-Path $repoRoot 'NVMeDriverPatcher.sln'),
-    '--force-evaluate',
-    '-p:NuGetAuditMode=all',
-    '-p:NuGetAuditLevel=low'
-)
-Invoke-Checked $powerShellPath @(
-    '-NoProfile',
-    '-ExecutionPolicy',
-    'Bypass',
-    '-File',
-    (Join-Path $PSScriptRoot 'Test-NuGetAuditGate.ps1'),
-    '-DotnetPath',
-    $dotnetPath
-)
-
-function Get-Sha256Hex {
-    param([Parameter(Mandatory)] [string]$Path)
-
-    $stream = [System.IO.File]::OpenRead($Path)
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try {
-        $bytes = $sha.ComputeHash($stream)
-        return -join ($bytes | ForEach-Object { $_.ToString('x2') })
+else {
+    Publish-ReleaseExecutables -RepoRoot $repoRoot -DotnetPath $dotnetPath -Configuration $Configuration
+    # The x64 exes are released from their publish folders. The ARM64 ones get their own file names.
+    foreach ($entry in Get-ReleaseMatrix | Where-Object { $_.Runtime -eq 'win-arm64' }) {
+        Copy-Item -LiteralPath (Join-Path (Join-Path $repoRoot $entry.Output) $entry.Exe) `
+            -Destination (Join-Path $repoRoot $entry.ContractPath) -Force
     }
-    finally {
-        $sha.Dispose()
-        $stream.Dispose()
-    }
-}
-
-$matrix = @(
-    @{ Id = 'gui'; Project = 'src/NVMeDriverPatcher/NVMeDriverPatcher.csproj'; Runtime = 'win-x64'; Output = 'publish/gui'; Exe = 'NVMeDriverPatcher.exe' },
-    @{ Id = 'cli'; Project = 'src/NVMeDriverPatcher.Cli/NVMeDriverPatcher.Cli.csproj'; Runtime = 'win-x64'; Output = 'publish/cli'; Exe = 'NVMeDriverPatcher.Cli.exe' },
-    @{ Id = 'tray'; Project = 'src/NVMeDriverPatcher.Tray/NVMeDriverPatcher.Tray.csproj'; Runtime = 'win-x64'; Output = 'publish/tray'; Exe = 'NVMeDriverPatcher.Tray.exe' },
-    @{ Id = 'watchdog'; Project = 'src/NVMeDriverPatcher.Watchdog/NVMeDriverPatcher.Watchdog.csproj'; Runtime = 'win-x64'; Output = 'publish/watchdog'; Exe = 'NVMeDriverPatcher.Watchdog.exe' },
-    @{ Id = 'gui-arm64'; Project = 'src/NVMeDriverPatcher/NVMeDriverPatcher.csproj'; Runtime = 'win-arm64'; Output = 'publish/arm64/gui'; Exe = 'NVMeDriverPatcher.exe'; Asset = 'publish/NVMeDriverPatcher-win-arm64.exe' },
-    @{ Id = 'cli-arm64'; Project = 'src/NVMeDriverPatcher.Cli/NVMeDriverPatcher.Cli.csproj'; Runtime = 'win-arm64'; Output = 'publish/arm64/cli'; Exe = 'NVMeDriverPatcher.Cli.exe'; Asset = 'publish/NVMeDriverPatcher.Cli-win-arm64.exe' },
-    @{ Id = 'tray-arm64'; Project = 'src/NVMeDriverPatcher.Tray/NVMeDriverPatcher.Tray.csproj'; Runtime = 'win-arm64'; Output = 'publish/arm64/tray'; Exe = 'NVMeDriverPatcher.Tray.exe'; Asset = 'publish/NVMeDriverPatcher.Tray-win-arm64.exe' },
-    @{ Id = 'watchdog-arm64'; Project = 'src/NVMeDriverPatcher.Watchdog/NVMeDriverPatcher.Watchdog.csproj'; Runtime = 'win-arm64'; Output = 'publish/arm64/watchdog'; Exe = 'NVMeDriverPatcher.Watchdog.exe'; Asset = 'publish/NVMeDriverPatcher.Watchdog-win-arm64.exe' }
-)
-
-foreach ($entry in $matrix) {
-    $project = Join-Path $repoRoot $entry.Project
-    $output = Join-Path $repoRoot $entry.Output
-    # Restore per RID so the Windows SDK/runtime packs for both published architectures are
-    # present before the no-restore publish. A solution-level restore without a RID does not
-    # download those packs on a clean SDK installation.
-    Invoke-Checked $dotnetPath @('restore', $project, '-r', $entry.Runtime)
-    Invoke-Checked $dotnetPath @(
-        'publish',
-        $project,
-        '-c',
-        $Configuration,
-        '-r',
-        $entry.Runtime,
-        '--self-contained',
-        'true',
-        '-p:PublishSingleFile=true',
-        '--no-restore',
-        '-o',
-        $output
-    )
-
-    if ($entry.ContainsKey('Asset')) {
-        $source = Join-Path $output $entry.Exe
-        $asset = Join-Path $repoRoot $entry.Asset
-        Copy-Item -LiteralPath $source -Destination $asset -Force
+    if (-not $SkipMsi) {
+        $msiInput = Join-Path $publishRoot 'msi-input'
+        New-MsiInput -RepoRoot $repoRoot -DotnetPath $dotnetPath -Configuration $Configuration -MsiInput $msiInput
+        Invoke-MsiBuild -RepoRoot $repoRoot -MsiInput $msiInput -OutFile (Join-Path $publishRoot "NVMeDriverPatcher-$Version.msi")
     }
 }
 
 if (-not $SkipMsi) {
-    $input = Join-Path $publishRoot 'msi-input'
-    if (Test-Path -LiteralPath $input) { Remove-Item -LiteralPath $input -Recurse -Force }
-    New-Item -ItemType Directory -Path $input | Out-Null
-    foreach ($folder in @('gui', 'cli', 'tray', 'watchdog')) {
-        Copy-Item -Path (Join-Path $publishRoot "$folder/*") -Destination $input -Recurse -Force
-    }
-    Copy-Item -LiteralPath (Join-Path $repoRoot 'src/NVMeDriverPatcher/nvme.ico') -Destination (Join-Path $input 'icon.ico') -Force
-
-    $wix = Join-Path $env:USERPROFILE '.dotnet/tools/wix.exe'
-    if (-not (Test-Path -LiteralPath $wix -PathType Leaf)) {
-        throw "WiX was not found at '$wix'. Install the WixToolset dotnet tool before building the MSI."
-    }
-    # -arch x64 is load-bearing, not cosmetic. WiX defaults to x86, and an x86 package puts every
-    # HKLM registry component under WOW6432Node on 64-bit Windows -- so the InstallLocation value
-    # the PowerShell module and the Intune detection script read from 64-bit contexts is written
-    # somewhere they never look, and a custom INSTALLFOLDER install silently loses CLI resolution.
-    Invoke-Checked $wix @(
-        'build',
-        '-arch',
-        'x64',
-        (Join-Path $repoRoot 'packaging/wix/NVMeDriverPatcher.wxs'),
-        '-d',
-        "PublishDir=$input",
-        '-d',
-        "ProjectRoot=$repoRoot",
-        '-loc',
-        (Join-Path $repoRoot 'packaging/wix/en-US.wxl'),
-        '-bindpath',
-        (Join-Path $repoRoot 'packaging/wix'),
-        '-ext',
-        'WixToolset.UI.wixext',
-        '-ext',
-        'WixToolset.Util.wixext',
-        '-out',
-        (Join-Path $publishRoot "NVMeDriverPatcher-$Version.msi")
-    )
-
     $intuneStage = Join-Path $publishRoot 'intune-input'
     New-Item -ItemType Directory -Path $intuneStage -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $publishRoot "NVMeDriverPatcher-$Version.msi") -Destination $intuneStage -Force
@@ -247,9 +261,14 @@ $nuspec = Join-Path $chocoStage 'nvme-driver-patcher.nuspec'
 # Absolute path only. Falling back to a bare name would resolve nuget.exe through the current
 # directory and $PATH while producing signed-for-distribution release metadata -- and would fail
 # here with a CommandNotFoundException rather than saying what is actually missing.
-$nuget = Join-Path $env:USERPROFILE 'repos/nuget.exe'
-if (-not (Test-Path -LiteralPath $nuget -PathType Leaf)) {
-    throw "nuget.exe not found at '$nuget'. Download it from https://dist.nuget.org/win-x86-commandline/latest/nuget.exe (the Chocolatey package step needs it)."
+# It sits beside the checkouts: the folder this repo lives in, or the older profile location.
+$nugetCandidates = @(
+    (Join-Path (Split-Path -Parent $repoRoot) 'nuget.exe'),
+    (Join-Path $env:USERPROFILE 'repos\nuget.exe')
+)
+$nuget = $nugetCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+if (-not $nuget) {
+    throw "nuget.exe not found (looked at $($nugetCandidates -join ', ')). Download it from https://dist.nuget.org/win-x86-commandline/latest/nuget.exe (the Chocolatey package step needs it)."
 }
 Invoke-Checked $nuget @(
     'pack',
@@ -298,7 +317,7 @@ Invoke-Checked $powerShellPath @(
 # Validate the artifacts that were just built, including the runtimeconfig embedded in every
 # self-contained executable. This keeps the runtime floor a release-builder gate, not merely a
 # check that a release operator has to remember to run separately.
-Invoke-Checked $powerShellPath @(
+$validateArguments = @(
     '-NoProfile',
     '-ExecutionPolicy',
     'Bypass',
@@ -309,5 +328,9 @@ Invoke-Checked $powerShellPath @(
     '-RepoRoot',
     $repoRoot
 )
+# Files signed with SignPath Foundation's certificate must all verify as Valid. The test certificate
+# never does (it chains to no trusted root), so a rehearsal skips that one check.
+if ($SignedArtifactDir -and -not $AllowTestSigned) { $validateArguments += '-ExpectSigned' }
+Invoke-Checked $powerShellPath $validateArguments
 
 Write-Host "Built release artifacts for v$Version. ARM64 portable assets are diagnostic/status-only until Microsoft ships ARM64 nvmedisk.sys." -ForegroundColor Green

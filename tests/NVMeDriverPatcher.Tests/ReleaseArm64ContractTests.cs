@@ -62,7 +62,7 @@ public sealed class ReleaseArm64ContractTests
     [Fact]
     public void LocalReleaseBuilder_IncludesX64AndArm64Matrix()
     {
-        var script = File.ReadAllText(Path.Combine(RepoRoot(), "scripts/Build-ReleaseArtifacts.ps1"));
+        var script = LocalReleaseBuilderText();
 
         Assert.Contains("win-x64", script);
         Assert.Contains("win-arm64", script);
@@ -84,7 +84,7 @@ public sealed class ReleaseArm64ContractTests
     [Fact]
     public void LocalReleaseBuilder_RunsRepositoryWideNuGetAuditAndRegressionProof()
     {
-        var builder = File.ReadAllText(Path.Combine(RepoRoot(), "scripts", "Build-ReleaseArtifacts.ps1"));
+        var builder = LocalReleaseBuilderText();
         var auditProof = File.ReadAllText(Path.Combine(RepoRoot(), "scripts", "Test-NuGetAuditGate.ps1"));
 
         Assert.Contains("NuGetAuditMode=all", builder);
@@ -121,6 +121,11 @@ public sealed class ReleaseArm64ContractTests
 
     public static IEnumerable<object[]> RuntimeProjectRows() =>
         RuntimeProjects.Select(p => new object[] { p.Project, p.AssetId, p.Arm64AssetName });
+
+    // The local builder plus the release code it shares with the runner build (Build-CiRelease.ps1).
+    private static string LocalReleaseBuilderText() =>
+        File.ReadAllText(Path.Combine(RepoRoot(), "scripts", "Build-ReleaseArtifacts.ps1")) + "\n" +
+        File.ReadAllText(Path.Combine(RepoRoot(), "scripts", "ReleaseBuild.Common.ps1"));
 
     private static string RepoRoot([CallerFilePath] string sourceFile = "") =>
         Path.GetFullPath(Path.Combine(Path.GetDirectoryName(sourceFile)!, "..", ".."));

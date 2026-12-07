@@ -2,8 +2,10 @@
 <!--
   SignPath artifact configuration for .github/workflows/release-signed.yml.
   This copy is the source of truth: paste it into the SignPath project whenever it changes.
-  One signing request signs all nine release files, including the four executables inside the MSI,
-  so each release needs a single approval.
+  One signing request signs all nine release files, including the project's own executables and
+  DLLs inside the MSI, so each release needs a single approval. The MSI installs the four apps as
+  small launcher exes beside their code DLLs and one shared .NET runtime (Microsoft signs the
+  runtime's files), so both halves of every app get signed there.
   SignPath Foundation requires every signed file to carry the project's product name and the same
   product version (Directory.Build.props sets both for every project).
 -->
@@ -31,6 +33,11 @@
         <include path="**/NVMeDriverPatcher.Cli.exe" />
         <include path="**/NVMeDriverPatcher.Tray.exe" />
         <include path="**/NVMeDriverPatcher.Watchdog.exe" />
+        <include path="**/NVMeDriverPatcher.dll" />
+        <include path="**/NVMeDriverPatcher.Cli.dll" />
+        <include path="**/NVMeDriverPatcher.Tray.dll" />
+        <include path="**/NVMeDriverPatcher.Watchdog.dll" />
+        <include path="**/NVMeDriverPatcher.Core.dll" />
         <for-each>
           <authenticode-sign />
         </for-each>
