@@ -2,12 +2,6 @@
 
 Actionable work only. Historical and completed roadmap material is archived in CHANGELOG.md. Work that is waiting on hardware, a VM, credentials or a release decision is not listed here.
 
-## Code signing — 2026-12-03
-
-### P1
-
-- **Prove the deep signing of the MSI's DLLs.** `packaging/signpath/release.xml` now also signs the five project DLLs inside the MSI (the MSI installs launcher exes beside their code DLLs since the shared-runtime change). Paste it into the SignPath project's "Release files" artifact configuration, run `release-signed.yml` with the `test-signing` policy, download `release-files-test-signed` and finish it locally with `Build-ReleaseArtifacts.ps1 -SignedArtifactDir <folder> -AllowTestSigned`, which unpacks the MSI and fails if any of the project's own exes or DLLs inside it is unsigned.
-
 ## Audit Findings — 2026-08-10
 
 Baseline at audit time: `dotnet build` clean (1 warning: xUnit2031 at `tests/NVMeDriverPatcher.Tests/ControlSetMirroringTests.cs:108`), 1166/1166 tests pass, `Validate-ReleaseVersions.ps1` / `Validate-DocumentationFacts.ps1` / `Validate-BuildRulesFreshness.ps1` all pass (rules stale in 21 days). No pre-existing failures.
