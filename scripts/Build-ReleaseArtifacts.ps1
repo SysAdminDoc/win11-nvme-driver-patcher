@@ -141,15 +141,7 @@ function Import-SignedReleaseFiles {
 }
 
 $minimumSdk = [Version]'10.0.401'
-$dotnetPath = $null
-$dotnetCandidates = @()
-if ($env:DOTNET_ROOT) { $dotnetCandidates += Join-Path $env:DOTNET_ROOT 'dotnet.exe' }
-if (${env:DOTNET_ROOT(x86)}) { $dotnetCandidates += Join-Path ${env:DOTNET_ROOT(x86)} 'dotnet.exe' }
-$dotnetCandidates += Join-Path ${env:ProgramFiles} 'dotnet\dotnet.exe'
-foreach ($candidate in $dotnetCandidates) {
-    if (Test-Path -LiteralPath $candidate -PathType Leaf) { $dotnetPath = $candidate; break }
-}
-if (-not $dotnetPath) { throw 'dotnet.exe was not found in DOTNET_ROOT or Program Files.' }
+$dotnetPath = Resolve-DotNetPath
 $sdkVersionText = (& $dotnetPath --version 2>&1 | Out-String).Trim()
 try { $sdkVersion = [Version]$sdkVersionText }
 catch { throw "Could not parse dotnet SDK version '$sdkVersionText'." }

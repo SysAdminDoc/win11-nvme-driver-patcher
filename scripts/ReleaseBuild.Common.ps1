@@ -25,6 +25,21 @@ function Get-Sha256Hex {
     }
 }
 
+# dotnet.exe from DOTNET_ROOT (setup-dotnet sets it on the runner) or Program Files, never through
+# $PATH or the current directory.
+function Resolve-DotNetPath {
+    $candidates = @()
+    if ($env:DOTNET_ROOT) { $candidates += Join-Path $env:DOTNET_ROOT 'dotnet.exe' }
+    if (${env:DOTNET_ROOT(x86)}) { $candidates += Join-Path ${env:DOTNET_ROOT(x86)} 'dotnet.exe' }
+    $candidates += Join-Path ${env:ProgramFiles} 'dotnet\dotnet.exe'
+    foreach ($candidate in $candidates) {
+        if ([System.IO.Path]::IsPathFullyQualified($candidate) -and (Test-Path -LiteralPath $candidate -PathType Leaf)) {
+            return $candidate
+        }
+    }
+    throw 'dotnet.exe was not found in DOTNET_ROOT or Program Files.'
+}
+
 function Get-ReleaseVersion {
     param([Parameter(Mandatory)] [string]$RepoRoot)
 

@@ -21,7 +21,7 @@ $publishRoot = Join-Path $repoRoot 'publish'
 if (-not $OutputDir) { $OutputDir = Join-Path $publishRoot 'ci' }
 . (Join-Path $PSScriptRoot 'ReleaseBuild.Common.ps1')
 
-$dotnetPath = (Get-Command dotnet -ErrorAction Stop).Source
+$dotnetPath = Resolve-DotNetPath
 Invoke-Checked $dotnetPath @('--version')
 $powerShellPath = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
