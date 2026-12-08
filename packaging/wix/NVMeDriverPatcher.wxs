@@ -145,9 +145,19 @@
 
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="NVMe Driver Patcher">
-        <!-- Never installed. 5.1.0 to 5.7.0 created an empty Data folder here on elevated runs; the
-             RemoveFolder in InstallFolderPermissions clears it so uninstall leaves nothing behind. -->
+        <!-- Never installed. Builds before 7f93dca created an empty Data folder here on elevated runs;
+             the RemoveFolder in InstallFolderPermissions clears it so uninstall leaves nothing behind. -->
         <Directory Id="LEGACYDATAFOLDER" Name="Data" />
+      </Directory>
+    </StandardDirectory>
+
+    <!-- Never installed. Releases through 5.6.0 were x86 packages, so they went to Program Files (x86)
+         (this package is x64, where ProgramFilesFolder is that folder). Their elevated runs left an
+         empty Data folder there that their own uninstall doesn't know, so the major upgrade removed
+         the old product and kept the folder. InstallFolderPermissions clears both when empty. -->
+    <StandardDirectory Id="ProgramFilesFolder">
+      <Directory Id="LEGACYX86FOLDER" Name="NVMe Driver Patcher">
+        <Directory Id="LEGACYX86DATAFOLDER" Name="Data" />
       </Directory>
     </StandardDirectory>
 
@@ -185,6 +195,10 @@
         </CreateFolder>
         <!-- Removes only an empty folder, so a portable-mode Data folder with state in it stays. -->
         <RemoveFolder Id="RemoveLegacyDataFolder" Directory="LEGACYDATAFOLDER" On="uninstall" />
+        <!-- RemoveExistingProducts runs right after InstallInitialize, so the old release is gone
+             by the time these run. Empty folders only. -->
+        <RemoveFolder Id="RemoveLegacyX86DataFolder" Directory="LEGACYX86DATAFOLDER" On="install" />
+        <RemoveFolder Id="RemoveLegacyX86Folder" Directory="LEGACYX86FOLDER" On="install" />
       </Component>
     </ComponentGroup>
 

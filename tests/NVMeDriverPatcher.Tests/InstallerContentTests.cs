@@ -110,6 +110,30 @@ public sealed class InstallerContentTests
     }
 
     [Fact]
+    public void Upgrade_RemovesTheEmptyX86FolderOlderReleasesLeft()
+    {
+        // Releases through 5.6.0 were x86 packages and installed to Program Files (x86). Their elevated
+        // runs left an empty Data folder there that their own uninstall doesn't own, so the major
+        // upgrade to the x64 package kept the old folder (24H2 rig, 2026-12-07).
+        var wxs = Read("packaging", "wix", "NVMeDriverPatcher.wxs");
+
+        var legacy = Regex.Match(
+            wxs,
+            @"<StandardDirectory Id=""ProgramFilesFolder"">\s*<Directory Id=""(\w+)"" Name=""NVMe Driver Patcher"">\s*<Directory Id=""(\w+)"" Name=""Data"" />",
+            RegexOptions.Singleline);
+        Assert.True(legacy.Success, "The MSI doesn't name the Program Files (x86) folder older releases used.");
+
+        var security = Regex.Match(
+            wxs,
+            @"<ComponentGroup Id=""InstallFolderSecurity"" Directory=""INSTALLFOLDER"">.*?</ComponentGroup>",
+            RegexOptions.Singleline);
+        Assert.True(security.Success);
+        // On install: RemoveExistingProducts has taken the old release out by then.
+        Assert.Matches($@"<RemoveFolder Id=""\w+"" Directory=""{legacy.Groups[2].Value}"" On=""install"" />", security.Value);
+        Assert.Matches($@"<RemoveFolder Id=""\w+"" Directory=""{legacy.Groups[1].Value}"" On=""install"" />", security.Value);
+    }
+
+    [Fact]
     public void WatchdogService_WixPinsRecoveryPrivilegeAndAclContract()
     {
         var wxs = Read("packaging", "wix", "NVMeDriverPatcher.wxs");

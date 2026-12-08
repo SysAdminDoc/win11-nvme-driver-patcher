@@ -6,7 +6,7 @@ All notable changes to win11-nvme-driver-patcher will be documented in this file
 
 ### Fixed
 - The Real-time Watchdog Service starts again. It runs as LocalService, but since 5.1.0 its exe asked Windows for administrator rights like the main app, and a LocalService process can't get them, so every start failed with "The requested operation requires elevation". Choosing the WatchdogService feature in the MSI rolled the whole install back with error 1920, and a service added with `NVMeDriverPatcher.Watchdog.exe /install` never ran. The watchdog now runs with the rights of whoever starts it, and `/install` or `/uninstall` from a normal prompt says to use an elevated one instead of failing with "Access is denied".
-- Uninstalling the MSI removes the install folder again. Since 5.1.0 every elevated run of an installed copy made an empty `Data` folder next to the exe (a path check for portable mode created it), and Windows Installer won't delete a folder it didn't put there, so `C:\Program Files\NVMe Driver Patcher` stayed after an uninstall. The app no longer creates that folder, and the uninstall now removes an empty one left by an older version. A `Data` folder with portable-mode files in it is kept.
+- Uninstalling the MSI removes the install folder again. Since 5.1.0 every elevated run of an installed copy made an empty `Data` folder next to the exe (a path check for portable mode created it), and Windows Installer won't delete a folder it didn't put there, so `C:\Program Files\NVMe Driver Patcher` stayed after an uninstall. The app no longer creates that folder, and the uninstall now removes an empty one left by an older version. A `Data` folder with portable-mode files in it is kept. Upgrading from 5.6.0 or older also removes the empty `C:\Program Files (x86)\NVMe Driver Patcher` folder those x86 packages leave behind, since the upgrade moves the install to `C:\Program Files`.
 - The per-controller audit lists NVMe controllers again. It read the driver name from `Win32_PnPSignedDriver`, which current Windows leaves blank, so `controllers`, the diagnostics report and the dashboard said "No NVMe controllers detected" on every PC. Controllers are now found by their NVMe class code, which also catches vendor drivers, and each row names the drives under it. A controller counts as native when a drive under it is on nvmedisk.sys, since that's how the native stack looks (stornvme stays on the controller and nvmedisk takes the drive), and the forced-install evidence comes from the drive's own binding. When WMI can't be read the summary says that instead of reporting no controllers.
 - Drive health showed "Code 53264" where it should say Online. The status names came from the storage pool's value list instead of the disk's, so Online, Not Ready, No Media, Offline and Failed all came out as bare numbers.
 - Temperature, wear, power-on hours and the uncorrected error counts were blank in `physical-disks`, the drive health panel and the diagnostics report. Windows won't return the reliability counter from a query by device ID, so it's now read through the disk it belongs to.
@@ -430,9 +430,10 @@ All notable changes to win11-nvme-driver-patcher will be documented in this file
 - The MSI is now built as an x64 package. WiX defaults to x86 when `-arch` is omitted, and an x86
   package redirects every HKLM registry component into `WOW6432Node` on 64-bit Windows, so
   `HKLM\Software\SysAdminDoc\NVMeDriverPatcher\InstallLocation` was written where the PowerShell
-  module's CLI resolution and the Intune detection script, both running 64-bit, never look. Files
-  always installed correctly (the authoring uses `ProgramFiles64Folder`); only the registry was
-  redirected, which is why it went unnoticed. The release gate now reads the built package's
+  module's CLI resolution and the Intune detection script, both running 64-bit, never look. The
+  files were redirected too. The authoring asks for `ProgramFiles64Folder`, which an x86 package
+  gets as `C:\Program Files (x86)`, so 5.6.0 and older installed there. The app runs the same from
+  either folder, which is why it went unnoticed. The release gate now reads the built package's
   architecture directly, since neither the `.wxs` authoring nor the file name records it.
 - Removal no longer deletes the SafeBoot GUID and service-name keys outright. Windows ships those
   keys itself on build 26200.8737 and later, carrying a `NvmeDisk` value, so deleting the key takes

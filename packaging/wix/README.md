@@ -69,7 +69,9 @@ wix build -arch x64 packaging\wix\NVMeDriverPatcher.wxs `
 ```
 
 `-arch x64` matters. WiX builds an x86 package without it, and Windows then writes the HKLM values under
-WOW6432Node, where the PowerShell module and the Intune detection script never look.
+WOW6432Node, where the PowerShell module and the Intune detection script never look, and puts the files in
+Program Files (x86). Releases through 5.6.0 shipped that way, so upgrading from one moves the install to
+Program Files.
 
 `scripts\Test-MsiSandbox.ps1 -MsiPath <msi> [-UpgradeFromMsiPath <older msi>]` installs the package in
 Windows Sandbox, checks the files, the watchdog service, the CLI and the scheduled tasks, repairs it after
