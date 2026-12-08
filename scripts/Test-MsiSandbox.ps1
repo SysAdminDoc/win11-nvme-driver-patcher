@@ -90,17 +90,18 @@ function Invoke-Step {
 
 # The four programs are in Program Files and the watchdog service is up. $What names the step
 # ("install", "repair") in the result and in the failure text. -NoService checks a default-feature
-# install instead: the three programs, and no watchdog service registered.
+# install instead: the three programs, and no watchdog service registered. -Folder names where an
+# older release put its programs.
 function Test-InstalledLayout {
-    param([string]$What, [switch]$NoService)
+    param([string]$What, [switch]$NoService, [string]$Folder = $installDir)
     $files = @('NVMeDriverPatcher.exe', 'NVMeDriverPatcher.Cli.exe', 'NVMeDriverPatcher.Tray.exe')
     if (-not $NoService) { $files += 'NVMeDriverPatcher.Watchdog.exe' }
     foreach ($file in $files) {
-        if (-not (Test-Path -LiteralPath (Join-Path $installDir $file) -PathType Leaf)) {
-            throw "Program Files is missing $file after $What."
+        if (-not (Test-Path -LiteralPath (Join-Path $Folder $file) -PathType Leaf)) {
+            throw "$Folder is missing $file after $What."
         }
     }
-    Write-Step "program-files $What" 0 $installDir
+    Write-Step "program-files $What" 0 $Folder
 
     $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
     if ($NoService) {
@@ -128,8 +129,14 @@ try {
         $previousMsiPath = Join-Path $inputRoot $previousMsiName
         if (-not (Test-Path -LiteralPath $previousMsiPath -PathType Leaf)) { throw 'The MSI to upgrade from was not mapped into the sandbox.' }
         Invoke-Step 'install-previous' $msiexec @('/i', $previousMsiPath, '/qn', '/norestart', '/l*v', (Join-Path $outRoot 'install-previous.log')) @(0, 3010) | Out-Null
-        Test-InstalledLayout 'install-previous' -NoService
-        Invoke-Step 'cli-version-previous' $cliExe @('version') | Out-Null
+        # Releases through 5.6.0 were x86 packages, so their ProgramFiles64Folder resolved to
+        # Program Files (x86). Look for the older release in both.
+        $previousDir = @($installDir, (Join-Path ${env:ProgramFiles(x86)} 'NVMe Driver Patcher')) |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_ 'NVMeDriverPatcher.exe') -PathType Leaf } |
+            Select-Object -First 1
+        if (-not $previousDir) { throw 'The older release installed, but its programs are in neither Program Files folder.' }
+        Test-InstalledLayout 'install-previous' -NoService -Folder $previousDir
+        Invoke-Step 'cli-version-previous' (Join-Path $previousDir 'NVMeDriverPatcher.Cli.exe') @('version') | Out-Null
         # The upgrade asks for no features: it has to carry the old install's features over by itself.
     }
     else {
@@ -163,6 +170,16 @@ try {
         $productVersions = ($products | ForEach-Object { $_.DisplayVersion }) -join ', '
         if ($products.Count -ne 1) { throw "Expected one installed product after the upgrade, found $($products.Count) ($productVersions)." }
         Write-Step 'upgrade-single-product' 0 $productVersions
+
+        # The old release's own uninstall removes only what it installed, so anything its programs
+        # made in its folder has to go with the upgrade too.
+        if ($previousDir -ne $installDir) {
+            if (Test-Path -LiteralPath $previousDir) {
+                $left = @(Get-ChildItem -LiteralPath $previousDir -Recurse -Force | ForEach-Object { $_.FullName })
+                throw "The upgrade left the old install folder behind: $previousDir ($($left -join ', '))"
+            }
+            Write-Step 'previous-folder-removed' 0 $previousDir
+        }
     }
 
     # The MSI doesn't register the scheduled tasks; the CLI does, so prove that route end to end.

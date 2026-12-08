@@ -76,6 +76,7 @@ Windows Sandbox, checks the files, the watchdog service, the CLI and the schedul
 deleting a few files, uninstalls it and looks for leftovers. With `-UpgradeFromMsiPath` it installs the older
 MSI first with its default features (5.1.0 through 5.7.0 roll back when asked for the watchdog service), checks
 the upgrade keeps them and leaves a single product behind, then adds the service with `ADDLOCAL=WatchdogService`.
+When the older MSI installed to Program Files (x86), it also checks that folder is gone after the upgrade.
 
 ## Signing
 

@@ -69,6 +69,26 @@ public sealed class MsiSandboxScriptTests
     }
 
     [Fact]
+    public void Upgrade_FindsAnX86PreviousRelease_AndNeedsItsFolderGoneAfterwards()
+    {
+        // Releases through 5.6.0 were x86 packages, so they installed to Program Files (x86) and the
+        // upgrade route failed "no exe" looking only in Program Files (24H2 rig, 2026-12-07).
+        var script = Script();
+        Assert.Contains(@"@($installDir, (Join-Path ${env:ProgramFiles(x86)} 'NVMe Driver Patcher'))", script, StringComparison.Ordinal);
+        Assert.Contains("Test-InstalledLayout 'install-previous' -NoService -Folder $previousDir", script, StringComparison.Ordinal);
+        Assert.Contains("(Join-Path $previousDir 'NVMeDriverPatcher.Cli.exe') @('version')", script, StringComparison.Ordinal);
+
+        // After the upgrade the old folder has to be gone, not just its files.
+        var check = Regex.Match(script,
+            @"if \(\$previousDir -ne \$installDir\) \{\s*if \(Test-Path -LiteralPath \$previousDir\) \{.*?throw .*?\}\s*Write-Step 'previous-folder-removed'",
+            RegexOptions.Singleline);
+        Assert.True(check.Success, "the upgrade route must fail when the older release's folder is still there");
+        Assert.True(
+            script.IndexOf("upgrade-single-product", StringComparison.Ordinal) < script.IndexOf("previous-folder-removed", StringComparison.Ordinal),
+            "the folder check belongs after the upgrade");
+    }
+
+    [Fact]
     public void Guest_ResolvesEveryToolByAbsolutePath()
     {
         var script = Script();
