@@ -217,6 +217,46 @@ public sealed class BypassIoHistoryTests
     }
 
     [Fact]
+    public void BuildGamingImpactSummary_PatchedMachine_NamesTheLossInsteadOfNone()
+    {
+        // What the rig's patched 26100.9550 install printed: C: on nvmedisk.sys, off, and the
+        // summary said "Gaming impact: none" although the patch is what turned BypassIO off.
+        var devices = new Dictionary<string, BypassIoDeviceEvidence>
+        {
+            ["C:"] = BypassIoInspectorService.BuildVolumeDeviceEvidence("C:", 0, "nvmedisk", "stornvme"),
+            ["D:"] = BypassIoInspectorService.BuildVolumeDeviceEvidence("D:", 1, "disk", "storahci")
+        };
+        var volumes = BypassIoInspectorService.InspectVolumes(
+            ["C:", "D:"],
+            BypassIoInspectorService.ClassifyRegistryValue(null),
+            drive => devices[drive],
+            _ => new BypassIoInspectorService.BypassIoQueryResult(0, string.Empty, string.Empty));
+        Assert.DoesNotContain(volumes, v => v.Enabled);
+
+        var impact = BypassIoInspectorService.BuildGamingImpactSummary(volumes);
+
+        Assert.DoesNotContain("Gaming impact: none", impact);
+        Assert.StartsWith("Gaming impact: BypassIO is off on C: because it runs on nvmedisk.sys.", impact);
+        Assert.DoesNotContain("D:", impact);
+        Assert.Contains("Ratchet & Clank: Rift Apart", impact);
+        Assert.Contains("Removing the patch puts it back on stornvme.sys.", impact);
+        Assert.Contains("fsutil bypassio state /v C:", impact);
+    }
+
+    [Fact]
+    public void BuildGamingImpactSummary_NoNvmeVolumes_StillSaysNone()
+    {
+        var volumes = BypassIoInspectorService.InspectVolumes(
+            ["D:"],
+            BypassIoInspectorService.ClassifyRegistryValue(null),
+            drive => BypassIoInspectorService.BuildVolumeDeviceEvidence(drive, 1, "disk", "storahci"),
+            _ => new BypassIoInspectorService.BypassIoQueryResult(0, string.Empty, string.Empty));
+
+        Assert.StartsWith("Gaming impact: none. BypassIO is already off on all volumes.",
+            BypassIoInspectorService.BuildGamingImpactSummary(volumes));
+    }
+
+    [Fact]
     public void DataService_GetBypassIoHistory_ReturnsEmptyListBeforeAnyWrites()
     {
         DataService.Initialize();

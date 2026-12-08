@@ -98,7 +98,24 @@ public static class BypassIoInspectorService
 
         var infStatement = DescribeInfDeclarations(volumes);
         if (enabledVolumes.Count == 0)
-            return "Gaming impact: none. BypassIO is already off on all volumes." + infStatement;
+        {
+            // On a patched machine every NVMe volume reads off because it runs on nvmedisk.sys, and
+            // that loss is the patch's gaming cost, not the absence of one.
+            var nativeVolumes = volumes
+                .Where(v => string.Equals(NormalizeServiceName(v.DeviceService), "nvmedisk", StringComparison.OrdinalIgnoreCase))
+                .Select(v => v.Letter)
+                .Where(v => !string.IsNullOrWhiteSpace(v))
+                .ToList();
+            if (nativeVolumes.Count == 0)
+                return "Gaming impact: none. BypassIO is already off on all volumes." + infStatement;
+
+            var nativeList = string.Join(", ", nativeVolumes);
+            return $"Gaming impact: BypassIO is off on {nativeList} because {(nativeVolumes.Count == 1 ? "it runs" : "they run")} on nvmedisk.sys. " +
+                $"DirectStorage titles such as {DriveService.DirectStorageGameExamplesText} can fall back to legacy I/O with higher CPU use or stutter. " +
+                $"Removing the patch puts {(nativeVolumes.Count == 1 ? "it" : "them")} back on stornvme.sys. " +
+                $"`fsutil bypassio state /v {nativeVolumes[0]}` names the driver Windows reports as blocking it." +
+                infStatement;
+        }
 
         var volumeList = string.Join(", ", enabledVolumes);
         return $"Gaming impact: BypassIO is active on {enabledVolumes.Count} volume(s) ({volumeList}). " +

@@ -1123,7 +1123,8 @@ public partial class MainViewModel : ObservableObject
             notes.Insert(1, FirstRunExpectationNote);
 
             // BypassIO / DirectStorage — elevated from an afterthought to a first-class
-            // warning. nvmedisk.sys vetoes BypassIO, which hurts DirectStorage games.
+            // warning. Windows reports the storage stack under nvmedisk.sys as not BypassIO
+            // compatible, which hurts DirectStorage games.
             if (_preflight.BypassIOStatus?.Supported == true)
                 warnings.Add(string.IsNullOrWhiteSpace(_preflight.BypassIOStatus.GamingImpact)
                     ? $"DirectStorage impact: BypassIO is active on the system drive. nvmedisk.sys can force DirectStorage titles such as {DriveService.DirectStorageGameExamplesText} onto legacy I/O."

@@ -108,15 +108,18 @@ command timeout (Storport 129) events as a strong revert signal, especially when
 with disk 51/153 paging or reset events.
 ",
 ["bypassio"] = @"
-nvmedisk.sys vetoes BypassIO, so DirectStorage titles such as Ratchet & Clank: Rift Apart,
-Forspoken, Forza Motorsport, and Horizon Forbidden West can fall back to legacy I/O with
-higher CPU use or stutter. The native-NVMe mutation is machine-wide; a game-library drive
+On nvmedisk.sys, Windows reports the storage stack as not BypassIO compatible, so
+DirectStorage titles such as Ratchet & Clank: Rift Apart, Forspoken, Forza Motorsport, and
+Horizon Forbidden West can fall back to legacy I/O with higher CPU use or stutter. The
+driver's own INF declares BypassIO support, and on 24H2 26100.9550 fsutil names volmgr.sys
+as the blocker. Run fsutil bypassio state /v C: to see what your build names.
+The native-NVMe mutation is machine-wide; a game-library drive
 cannot be excluded independently. Remove the patch or accept that global tradeoff.
 EasyAntiCheat's EOSSys.sys can also veto BypassIO
 independently, so an EOSSys.sys blocker is separate from the storage-driver choice.
 The live verdict uses the non-localized storport EnableBypassIO DWORD and the PnP
 DEVPKEY_Device_Service storage binding. Windows doesn't set that DWORD on a stock install, and
-a missing value means the default, which allows BypassIO. Only an explicit 0 turns it off. fsutil output is retained as diagnostic evidence,
+a missing value means the default, which allows BypassIO. Any value other than 1 turns it off. fsutil output is retained as diagnostic evidence,
 but localized output is never parsed for the Enabled/Disabled decision.
 ",
         ["vivetool"] = @"
