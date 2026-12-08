@@ -20,6 +20,11 @@ $exePath = (Resolve-Path $WatchdogExe).Path
 $scExe = Join-Path ([Environment]::GetFolderPath([Environment+SpecialFolder]::System)) 'sc.exe'
 $installedBySmoke = $false
 $startedBySmoke = $false
+$stateArmedBySmoke = $false
+$statePath = Join-Path $env:ProgramData 'NVMePatcher\Watchdog\watchdog.json'
+$stateBackupPath = "$statePath.bak"
+$priorState = $null
+$priorBackup = $null
 
 function Invoke-ScQuery {
     param([Parameter(Mandatory)] [string]$Command)
@@ -68,8 +73,9 @@ try {
     }
 
     $privileges = Invoke-ScQuery 'qprivs'
-    $privilegeNames = [regex]::Matches($privileges, 'Se[A-Za-z]+Privilege') |
-        ForEach-Object { $_.Value } | Select-Object -Unique
+    # @() keeps a single name an array: indexing the bare string gave its first letter.
+    $privilegeNames = @([regex]::Matches($privileges, 'Se[A-Za-z]+Privilege') |
+        ForEach-Object { $_.Value } | Select-Object -Unique)
     if ($privilegeNames.Count -ne 1 -or $privilegeNames[0] -ne 'SeChangeNotifyPrivilege') {
         throw "Required privilege contract differs from SeChangeNotifyPrivilege only: $($privilegeNames -join ', ')"
     }
@@ -94,7 +100,27 @@ try {
     }
     if (-not $stateAccess) { throw "State directory does not grant Modify to service SID $serviceSid." }
 
-    if ($service.State -ne 'Running') {
+    # An idle watchdog (no patch window) reads its state and writes nothing, so a service that stays
+    # up proves only the read. Arm a one-hour window the way Apply does, with auto-revert off, and
+    # restart the service so its first flush has to evaluate it and write the result back. The old
+    # state goes back afterwards.
+    if (Test-Path -LiteralPath $statePath) { $priorState = [IO.File]::ReadAllBytes($statePath) }
+    if (Test-Path -LiteralPath $stateBackupPath) { $priorBackup = [IO.File]::ReadAllBytes($stateBackupPath) }
+    $armedState = [ordered]@{
+        PatchAppliedAt    = [DateTime]::UtcNow.ToString('o')
+        WindowHours       = 1
+        WarnThreshold     = 3
+        RevertThreshold   = 6
+        AutoRevertEnabled = $false
+        CumulativeEvents  = 0
+    }
+    $stateArmedBySmoke = $true
+    [IO.File]::WriteAllText($statePath, (ConvertTo-Json -InputObject $armedState), [Text.UTF8Encoding]::new($false))
+    $flushFrom = [DateTime]::UtcNow
+    if ($service.State -eq 'Running') {
+        Restart-Service $serviceName -Force
+    }
+    else {
         Start-Service $serviceName
         $startedBySmoke = $true
     }
@@ -117,18 +143,32 @@ try {
         Start-Sleep -Seconds 5
     }
 
-    # The flush loop only clears its failure counter after a successful Evaluate, so a service that
-    # is still Running here has published state at least once. Prove that directly too.
-    $statePath = Join-Path $env:ProgramData 'NVMePatcher\Watchdog\watchdog.json'
+    # The restarted service's first flush evaluated the armed window and saved its verdict, under the
+    # LocalService token, or this file still holds what the smoke wrote.
     if (-not (Test-Path -LiteralPath $statePath)) {
-        throw "Service stayed running but never published '$statePath'; its flush path is not working."
+        throw "Service stayed running but '$statePath' is gone; its flush path is not working."
     }
-    $stateAge = (Get-Date) - (Get-Item -LiteralPath $statePath).LastWriteTime
-    Write-Host ("Watchdog state published {0:N0}s ago." -f $stateAge.TotalSeconds)
+    $stateText = [IO.File]::ReadAllText($statePath)
+    $evaluated = [regex]::Match($stateText, '"LastEvaluatedAt"\s*:\s*"([^"]+)"').Groups[1].Value
+    $lastVerdict = [regex]::Match($stateText, '"LastVerdict"\s*:\s*"([^"]+)"').Groups[1].Value
+    if ([string]::IsNullOrEmpty($evaluated)) {
+        throw "Service stayed running but never evaluated the armed window; '$statePath' has no LastEvaluatedAt."
+    }
+    $evaluatedAt = [DateTimeOffset]::Parse($evaluated, [Globalization.CultureInfo]::InvariantCulture).UtcDateTime
+    if ($evaluatedAt -lt $flushFrom.AddSeconds(-2)) {
+        throw "The last evaluation ($evaluated) is older than the restart; the service did not write its state."
+    }
+    Write-Host "Watchdog flush wrote its state: LastVerdict=$lastVerdict LastEvaluatedAt=$evaluated."
 
     Write-Host 'Watchdog packaging smoke passed: identity, least privilege, service-SID state ACL, recovery actions, live System-log readability, and a surviving flush loop with published state.' -ForegroundColor Green
 }
 finally {
+    if ($stateArmedBySmoke) {
+        if ($null -ne $priorState) { [IO.File]::WriteAllBytes($statePath, $priorState) }
+        else { Remove-Item -LiteralPath $statePath -Force -ErrorAction SilentlyContinue }
+        if ($null -ne $priorBackup) { [IO.File]::WriteAllBytes($stateBackupPath, $priorBackup) }
+        else { Remove-Item -LiteralPath $stateBackupPath -Force -ErrorAction SilentlyContinue }
+    }
     if ($startedBySmoke -and -not $KeepInstalled) {
         Stop-Service $serviceName -Force -ErrorAction SilentlyContinue
     }

@@ -236,6 +236,25 @@ public sealed class InstallerContentTests
     }
 
     [Fact]
+    public void WatchdogPackagingSmoke_ArmsAWindowAndNeedsAnEvaluationNewerThanTheRestart()
+    {
+        // An idle watchdog (no patch window) writes nothing, so "the state file exists" passed on a
+        // 63-day-old copy (24H2 rig, 2026-12-07). The smoke arms a window, restarts the service, needs
+        // an evaluation newer than the restart, and puts the old state back.
+        var script = Read("scripts", "Test-WatchdogService.ps1");
+        Assert.Matches(@"WindowHours\s*=\s*1\b", script);
+        Assert.Matches(@"AutoRevertEnabled\s*=\s*\$false", script);
+        Assert.Contains("Restart-Service $serviceName -Force", script);
+        Assert.Contains("\"LastEvaluatedAt\"", script);
+        Assert.Matches(@"if \(\$evaluatedAt -lt \$flushFrom", script);
+        Assert.Contains("[IO.File]::WriteAllBytes($statePath, $priorState)", script);
+        Assert.Contains("[IO.File]::WriteAllBytes($stateBackupPath, $priorBackup)", script);
+
+        // One privilege has to stay an array; indexing the bare string read its first letter.
+        Assert.Matches(@"\$privilegeNames = @\(\[regex\]::Matches", script);
+    }
+
+    [Fact]
     public void Msi_InstallsOnlyUnderProgramFiles_AndOffersNoFolderPicker()
     {
         // The install folder's DACL protects the files, not the path. A standard user who can rename
