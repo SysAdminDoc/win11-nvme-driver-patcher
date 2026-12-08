@@ -222,6 +222,7 @@
                                Style="{StaticResource BodyCopy}"/>
                     <Grid Height="210" Margin="0,10,0,0">
                         <lvc:CartesianChart x:Name="TempChart"
+                                            Background="Transparent"
                                             AutomationProperties.Name="Temperature trend chart"
                                             TooltipPosition="Hidden"
                                             LegendPosition="Hidden"/>
@@ -251,6 +252,7 @@
                                Style="{StaticResource BodyCopy}"/>
                     <Grid Height="160" Margin="0,10,0,0">
                         <lvc:CartesianChart x:Name="WearChart"
+                                            Background="Transparent"
                                             AutomationProperties.Name="Wear trend chart"
                                             TooltipPosition="Hidden"
                                             LegendPosition="Hidden"/>

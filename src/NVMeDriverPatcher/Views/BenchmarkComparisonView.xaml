@@ -179,6 +179,7 @@
                            Text="Use the chart to confirm the latest run moved in the direction you expected."
                            Style="{StaticResource BodyCopy}"/>
                 <lvc:CartesianChart x:Name="BenchChart"
+                                    Background="Transparent"
                                     Height="300"
                                     Margin="0,8,0,0"
                                     AutomationProperties.Name="Benchmark trend chart"
