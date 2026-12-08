@@ -736,7 +736,15 @@
                             Effect="{DynamicResource ToolTipShadow}"
                             Padding="{TemplateBinding Padding}"
                             MaxWidth="{TemplateBinding MaxWidth}">
-                        <ContentPresenter TextBlock.LineHeight="18"/>
+                        <ContentPresenter TextBlock.LineHeight="18">
+                            <!-- A string tooltip gets a TextBlock that doesn't wrap, so MaxWidth cut longer
+                                 ones off mid-word. -->
+                            <ContentPresenter.Resources>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="TextWrapping" Value="Wrap"/>
+                                </Style>
+                            </ContentPresenter.Resources>
+                        </ContentPresenter>
                     </Border>
                 </ControlTemplate>
             </Setter.Value>
